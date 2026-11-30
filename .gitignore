@@ -11,6 +11,7 @@ build/
 *.keystore
 *.jks
 key.properties
+upload_key_backup/
 user_app/
 scratch/
 backend/scratch/
