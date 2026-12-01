@@ -37,6 +37,25 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
+  Future<void> updatePharmacySnapshot(Map<String, dynamic> pharmacyMap) async {
+    await StorageService.setPharmacy(pharmacyMap);
+    if (_user != null) {
+      final userMap = _user!.toJson();
+      if (pharmacyMap['name'] != null && pharmacyMap['name'].toString().trim().isNotEmpty) {
+        userMap['pharmacy_name'] = pharmacyMap['name'].toString().trim();
+      }
+      if (pharmacyMap['phone'] != null && pharmacyMap['phone'].toString().trim().isNotEmpty) {
+        userMap['phone'] = pharmacyMap['phone'].toString().trim();
+      }
+      if (pharmacyMap['email'] != null && pharmacyMap['email'].toString().trim().isNotEmpty) {
+        userMap['email'] = pharmacyMap['email'].toString().trim();
+      }
+      _user = UserModel.fromJson(userMap);
+      await StorageService.setUser(_user!.toJson());
+    }
+    notifyListeners();
+  }
+
   Future<Map<String, dynamic>?> checkMobile(String phone, String email) async {
     _isLoading = true;
     _errorMessage = null;

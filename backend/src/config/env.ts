@@ -19,6 +19,7 @@ interface EnvConfig {
   MSG91_AUTH_KEY?: string;
   WHATSAPP_PHONE_NUMBER_ID?: string;
   WHATSAPP_ACCESS_TOKEN?: string;
+  ADMIN_ACCESS_KEY?: string;
 }
 
 const getEnvConfig = (): EnvConfig => {
@@ -35,6 +36,7 @@ const getEnvConfig = (): EnvConfig => {
   const MSG91_AUTH_KEY = process.env.MSG91_AUTH_KEY;
   const WHATSAPP_PHONE_NUMBER_ID = process.env.WHATSAPP_PHONE_NUMBER_ID;
   const WHATSAPP_ACCESS_TOKEN = process.env.WHATSAPP_ACCESS_TOKEN;
+  const ADMIN_ACCESS_KEY = process.env.ADMIN_ACCESS_KEY;
 
   if (!DATABASE_URL) {
     console.error('❌ FATAL ERROR: DATABASE_URL environment variable is missing.');
@@ -59,7 +61,8 @@ const getEnvConfig = (): EnvConfig => {
     FAST2SMS_API_KEY,
     MSG91_AUTH_KEY,
     WHATSAPP_PHONE_NUMBER_ID,
-    WHATSAPP_ACCESS_TOKEN
+    WHATSAPP_ACCESS_TOKEN,
+    ADMIN_ACCESS_KEY
   };
 };
 

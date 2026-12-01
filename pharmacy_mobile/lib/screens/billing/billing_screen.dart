@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
@@ -7,7 +6,9 @@ import '../../core/constants/app_colors.dart';
 import '../../core/services/storage_service.dart';
 import '../../core/services/thermal_printer_service.dart';
 import '../../core/services/offline_sync_service.dart';
+import '../../core/services/whatsapp_share_service.dart';
 import '../../widgets/bluetooth_printer_modal.dart';
+import '../../widgets/subscription_renewal_modal.dart';
 import '../../models/medicine_model.dart';
 import '../../providers/billing_provider.dart';
 import '../../providers/inventory_provider.dart';
@@ -168,6 +169,15 @@ class _BillingScreenState extends State<BillingScreen> {
     );
   }
 
+  Future<void> _openScannerWithLicenseGuard() async {
+    final allowed = await SubscriptionRenewalModal.guardWriteAccess(
+      context,
+      featureName: 'Camera Barcode Scanner',
+    );
+    if (!allowed || !mounted) return;
+    CameraBarcodeScannerScreen.open(context);
+  }
+
   void _showAddMedicineModal() {
     showModalBottomSheet(
       context: context,
@@ -225,7 +235,7 @@ class _BillingScreenState extends State<BillingScreen> {
                               tooltip: 'Live Camera Barcode Scanner',
                               onPressed: () {
                                 Navigator.pop(ctx);
-                                CameraBarcodeScannerScreen.open(context);
+                                _openScannerWithLicenseGuard();
                               },
                             ),
                             border: InputBorder.none,
@@ -545,7 +555,12 @@ class _BillingScreenState extends State<BillingScreen> {
     );
   }
 
-  void _showCheckoutDialog(BillingProvider billing) {
+  Future<void> _showCheckoutDialog(BillingProvider billing) async {
+    final allowed = await SubscriptionRenewalModal.guardWriteAccess(
+      context,
+      featureName: 'Create New POS Bill',
+    );
+    if (!allowed || !mounted) return;
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -840,8 +855,8 @@ class _BillingScreenState extends State<BillingScreen> {
                     child: Text(
                       bill?['customer_phone'] != null &&
                               bill!['customer_phone'].toString().isNotEmpty
-                          ? '📲 Digital invoice dispatched to +91 ${bill['customer_phone']} via SMS & WhatsApp!'
-                          : 'Share digital invoice directly to customer via WhatsApp with 1-tap!',
+                          ? '📲 Tap WhatsApp or SMS below to send this digital invoice directly to +91 ${bill['customer_phone']}.'
+                          : 'Tap WhatsApp or SMS below to send this digital invoice directly to your customer!',
                       style: const TextStyle(
                         fontSize: 11.5,
                         color: Color(0xFF15803D),
@@ -946,44 +961,35 @@ class _BillingScreenState extends State<BillingScreen> {
                 const SizedBox(width: 10),
                 Expanded(
                   child: ElevatedButton.icon(
-                    onPressed: () {
-                      final billText =
-                          '''
-🧾 *DavaSetu Pharmacy Invoice*
-Bill No: ${bill?['bill_number']}
-Date: ${bill?['date']}
-Customer: ${bill?['customer_name']}
---------------------------------
-${bill?['items_summary']}
---------------------------------
-*Total Amount: ${_currency.format(bill?['total'] ?? 0)}*
-Payment: ${bill?['payment_mode']}
---------------------------------
-_Thank you for choosing DavaSetu Pharmacy!_
-''';
-                      Clipboard.setData(ClipboardData(text: billText));
-                      Navigator.pop(ctx);
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          behavior: SnackBarBehavior.floating,
-                          backgroundColor: const Color(0xFF15803D),
-                          content: Row(
-                            children: [
-                              const Icon(
-                                Icons.check_circle_rounded,
-                                color: Colors.white,
-                                size: 18,
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: Text(
-                                  'Invoice for ${bill?['bill_number']} copied for WhatsApp!',
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                    onPressed: () async {
+                      final pharmacy = StorageService.getPharmacy();
+                      final pharmacyName =
+                          pharmacy?['name']?.toString() ?? 'DavaSetu Pharmacy';
+                      final safeBill = bill ?? <String, dynamic>{};
+                      final customerPhone =
+                          (safeBill['customer_phone'] ?? '').toString().trim();
+                      final billText = WhatsAppShareService.buildInvoiceMessage(
+                        safeBill,
+                        storeName: pharmacyName,
                       );
+                      Navigator.pop(ctx);
+                      if (customerPhone.isEmpty) {
+                        if (mounted) {
+                          await WhatsAppShareService.showCustomerBillShareSheet(
+                            context,
+                            bill: safeBill,
+                            storeName: pharmacyName,
+                          );
+                        }
+                      } else {
+                        if (mounted) {
+                          await WhatsAppShareService.launchWhatsApp(
+                            context,
+                            phone: customerPhone,
+                            message: billText,
+                          );
+                        }
+                      }
                     },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF15803D),
@@ -1004,6 +1010,28 @@ _Thank you for choosing DavaSetu Pharmacy!_
                   ),
                 ),
               ],
+            ),
+            const SizedBox(height: 6),
+            TextButton.icon(
+              onPressed: () async {
+                final pharmacy = StorageService.getPharmacy();
+                final pharmacyName =
+                    pharmacy?['name']?.toString() ?? 'DavaSetu Pharmacy';
+                final safeBill = bill ?? <String, dynamic>{};
+                Navigator.pop(ctx);
+                if (mounted) {
+                  await WhatsAppShareService.showCustomerBillShareSheet(
+                    context,
+                    bill: safeBill,
+                    storeName: pharmacyName,
+                  );
+                }
+              },
+              icon: const Icon(Icons.sms_outlined, size: 16),
+              label: const Text(
+                'Not on WhatsApp? Send via SMS / Change No.',
+                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              ),
             ),
           ],
         ),
@@ -1123,7 +1151,7 @@ _Thank you for choosing DavaSetu Pharmacy!_
               size: 22,
             ),
             tooltip: 'Live Camera Barcode Scanner',
-            onPressed: () => CameraBarcodeScannerScreen.open(context),
+            onPressed: _openScannerWithLicenseGuard,
           ),
           if (billing.cartItems.isNotEmpty)
             IconButton(
@@ -1256,7 +1284,7 @@ _Thank you for choosing DavaSetu Pharmacy!_
               // Scan Barcode Card
               Expanded(
                 child: InkWell(
-                  onTap: () => CameraBarcodeScannerScreen.open(context),
+                  onTap: _openScannerWithLicenseGuard,
                   borderRadius: BorderRadius.circular(18),
                   child: Container(
                     padding: const EdgeInsets.all(16),

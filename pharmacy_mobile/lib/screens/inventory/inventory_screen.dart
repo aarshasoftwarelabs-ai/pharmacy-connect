@@ -13,6 +13,8 @@ import '../../providers/billing_provider.dart';
 import '../../providers/inventory_provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../core/services/barcode_medicine_service.dart';
+import '../../core/services/whatsapp_share_service.dart';
+import '../../widgets/subscription_renewal_modal.dart';
 import '../billing/camera_barcode_scanner_screen.dart';
 import 'live_box_scanner_screen.dart';
 
@@ -152,6 +154,11 @@ class InventoryScreen extends StatelessWidget {
                         ),
                         tooltip: 'Scan Barcode with Camera',
                         onPressed: () async {
+                          final allowed = await SubscriptionRenewalModal.guardWriteAccess(
+                            context,
+                            featureName: 'Camera Barcode Scanner',
+                          );
+                          if (!allowed || !context.mounted) return;
                           final code =
                               await CameraBarcodeScannerScreen.scanCode(
                                 context,
@@ -1375,6 +1382,11 @@ class InventoryScreen extends StatelessWidget {
     return Expanded(
       child: OutlinedButton(
         onPressed: () async {
+          final allowed = await SubscriptionRenewalModal.guardWriteAccess(
+            ctx,
+            featureName: 'Stock Adjustment',
+          );
+          if (!allowed || !ctx.mounted) return;
           await inventory.updateMedicineStock(
             medicineId: med.id,
             addedUnits: delta,
@@ -1429,10 +1441,15 @@ class InventoryScreen extends StatelessWidget {
     return AppColors.primary;
   }
 
-  void _showAddMedicineSheet(
+  Future<void> _showAddMedicineSheet(
     BuildContext context, {
     ScannedMedicineData? initialData,
-  }) {
+  }) async {
+    final allowed = await SubscriptionRenewalModal.guardWriteAccess(
+      context,
+      featureName: 'Add Medicine',
+    );
+    if (!allowed || !context.mounted) return;
     final nameCtrl = TextEditingController(text: initialData?.name ?? '');
     final genericCtrl = TextEditingController(
       text: initialData?.genericName ?? '',
@@ -1524,6 +1541,11 @@ class InventoryScreen extends StatelessWidget {
             }
 
             Future<void> openLiveBoxScanner() async {
+              final allowed = await SubscriptionRenewalModal.guardWriteAccess(
+                ctx,
+                featureName: 'Medicine Box OCR Scanner',
+              );
+              if (!allowed || !ctx.mounted) return;
               final ocr = await LiveBoxScannerScreen.scan(ctx);
               if (!ctx.mounted) return;
               if (ocr == null || !ocr.hasRealData) {
@@ -2441,6 +2463,9 @@ class InventoryScreen extends StatelessWidget {
   }
 
   void _showNearExpirySheet(BuildContext context, InventoryProvider inventory) {
+    final wholesalerPhoneCtrl = TextEditingController();
+    final wholesalerNameCtrl = TextEditingController();
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -2467,9 +2492,14 @@ class InventoryScreen extends StatelessWidget {
                 color: Colors.white,
                 borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
               ),
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+              padding: EdgeInsets.fromLTRB(
+                20,
+                16,
+                20,
+                MediaQuery.of(modalCtx).viewInsets.bottom + 20,
+              ),
               constraints: BoxConstraints(
-                maxHeight: MediaQuery.of(modalCtx).size.height * 0.85,
+                maxHeight: MediaQuery.of(modalCtx).size.height * 0.88,
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -2746,91 +2776,123 @@ class InventoryScreen extends StatelessWidget {
                     ),
                   ],
 
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: list.isEmpty
-                          ? null
-                          : () {
-                              final buffer = StringBuffer();
-                              buffer.writeln(
-                                '📋 *EXPIRED / NEAR-EXPIRY MEDICINE RETURN LIST*',
-                              );
-                              buffer.writeln(
-                                '📅 Date: ${DateFormat("dd/MM/yyyy").format(DateTime.now())}',
-                              );
-                              buffer.writeln(
-                                '⚠️ Filter: Expiring within $filterDays days',
-                              );
-                              buffer.writeln(
-                                '------------------------------------',
-                              );
-                              for (int i = 0; i < list.length; i++) {
-                                final m = list[i];
-                                final d = InventoryProvider.getDaysUntilExpiry(
-                                  m.expiryDate,
-                                );
-                                final expInfo = (d != null && d < 0)
-                                    ? 'EXPIRED'
-                                    : '${d ?? "-"}d left';
-                                buffer.writeln(
-                                  '${i + 1}. ${m.name} [B: ${m.batchNumber ?? "-"}] - Qty: ${m.stock} (Exp: ${m.expiryDate ?? "-"}, $expInfo)',
-                                );
-                              }
-                              buffer.writeln(
-                                '------------------------------------',
-                              );
-                              buffer.writeln(
-                                'Total Items: $totalUnits Units (${list.length} Products)',
-                              );
-                              buffer.writeln(
-                                'Estimated Value: ${currency.format(totalValue)}',
-                              );
-                              buffer.writeln(
-                                'Please arrange pickup and send Credit Note. Thank you!',
-                              );
+                  const SizedBox(height: 10),
+                  WholesalerRecipientBar(
+                    phoneController: wholesalerPhoneCtrl,
+                    nameController: wholesalerNameCtrl,
+                  ),
+                  const SizedBox(height: 10),
+                  Builder(
+                    builder: (_) {
+                      String buildReturnText() {
+                        final buffer = StringBuffer();
+                        buffer.writeln(
+                          '📋 *EXPIRED / NEAR-EXPIRY MEDICINE RETURN LIST*',
+                        );
+                        if (wholesalerNameCtrl.text.trim().isNotEmpty) {
+                          buffer.writeln(
+                            '🏢 Wholesaler: ${wholesalerNameCtrl.text.trim()}',
+                          );
+                        }
+                        buffer.writeln(
+                          '🏪 Store: ${context.read<AuthProvider>().pharmacyName}',
+                        );
+                        buffer.writeln(
+                          '📅 Date: ${DateFormat("dd/MM/yyyy").format(DateTime.now())}',
+                        );
+                        buffer.writeln(
+                          '⚠️ Filter: Expiring within $filterDays days',
+                        );
+                        buffer.writeln(
+                          '------------------------------------',
+                        );
+                        for (int i = 0; i < list.length; i++) {
+                          final m = list[i];
+                          final d = InventoryProvider.getDaysUntilExpiry(
+                            m.expiryDate,
+                          );
+                          final expInfo = (d != null && d < 0)
+                              ? 'EXPIRED'
+                              : '${d ?? "-"}d left';
+                          buffer.writeln(
+                            '${i + 1}. ${m.name} [B: ${m.batchNumber ?? "-"}] - Qty: ${m.stock} (Exp: ${m.expiryDate ?? "-"}, $expInfo)',
+                          );
+                        }
+                        buffer.writeln(
+                          '------------------------------------',
+                        );
+                        buffer.writeln(
+                          'Total Items: $totalUnits Units (${list.length} Products)',
+                        );
+                        buffer.writeln(
+                          'Estimated Value: ${currency.format(totalValue)}',
+                        );
+                        buffer.writeln(
+                          'Please arrange pickup and send Credit Note. Thank you!',
+                        );
+                        return buffer.toString();
+                      }
 
-                              Clipboard.setData(
-                                ClipboardData(text: buffer.toString()),
-                              );
-                              Navigator.pop(modalCtx);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Row(
-                                    children: [
-                                      Icon(
-                                        Icons.check_circle_rounded,
-                                        color: Colors.white,
-                                        size: 18,
+                      return Row(
+                        children: [
+                          OutlinedButton(
+                            onPressed: list.isEmpty
+                                ? null
+                                : () {
+                                    Clipboard.setData(
+                                      ClipboardData(text: buildReturnText()),
+                                    );
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('Return list copied!'),
+                                        backgroundColor: Color(0xFF059669),
                                       ),
-                                      SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          'Distributor Return List copied to clipboard! Paste in WhatsApp.',
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  backgroundColor: Color(0xFF059669),
-                                  duration: Duration(seconds: 3),
+                                    );
+                                  },
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 14,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: const Icon(Icons.copy_rounded, size: 18),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              onPressed: list.isEmpty
+                                  ? null
+                                  : () async {
+                                      final text = buildReturnText();
+                                      final phone = wholesalerPhoneCtrl.text.trim();
+                                      Navigator.pop(modalCtx);
+                                      await WhatsAppShareService.launchWhatsApp(
+                                        context,
+                                        phone: phone,
+                                        message: text,
+                                      );
+                                    },
+                              icon: const Icon(Icons.send_rounded, size: 18),
+                              label: const Text(
+                                'Send Return List on WhatsApp',
+                                style: TextStyle(fontWeight: FontWeight.bold),
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF059669),
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(vertical: 14),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
                                 ),
-                              );
-                            },
-                      icon: const Icon(Icons.share_rounded, size: 18),
-                      label: const Text(
-                        'Copy WhatsApp Return List to Distributor',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF059669),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
                 ],
               ),
@@ -2838,7 +2900,10 @@ class InventoryScreen extends StatelessWidget {
           },
         );
       },
-    );
+    ).whenComplete(() {
+      wholesalerPhoneCtrl.dispose();
+      wholesalerNameCtrl.dispose();
+    });
   }
 
   // Shortage Book (કમી-બુક) / Auto Reorder Sheet
@@ -2851,6 +2916,8 @@ class InventoryScreen extends StatelessWidget {
       symbol: '₹',
       decimalDigits: 2,
     );
+    final wholesalerPhoneCtrl = TextEditingController();
+    final wholesalerNameCtrl = TextEditingController();
 
     showModalBottomSheet(
       context: context,
@@ -3321,99 +3388,127 @@ class InventoryScreen extends StatelessWidget {
                   ],
 
                   const SizedBox(height: 10),
+                  WholesalerRecipientBar(
+                    phoneController: wholesalerPhoneCtrl,
+                    nameController: wholesalerNameCtrl,
+                  ),
+                  const SizedBox(height: 10),
                   // WhatsApp 1-Click Order Button
-                  SizedBox(
-                    width: double.infinity,
-                    child: ElevatedButton.icon(
-                      onPressed: selectedItems.isEmpty
-                          ? null
-                          : () {
-                              final buffer = StringBuffer();
-                              buffer.writeln(
-                                '📦 *PURCHASE ORDER (કમી-બુક / SHORTAGE)*',
-                              );
-                              buffer.writeln(
-                                '📅 Date: ${DateFormat("dd/MM/yyyy").format(DateTime.now())}',
-                              );
-                              buffer.writeln(
-                                '🏪 Store: ${context.read<AuthProvider>().pharmacyName}',
-                              );
-                              buffer.writeln(
-                                '------------------------------------',
-                              );
-                              for (int i = 0; i < selectedItems.length; i++) {
-                                final m = selectedItems[i];
-                                final defaultQty = math.max(
-                                  10,
-                                  (m.minStockAlert * 2) - m.stock,
-                                );
-                                final qty =
-                                    customQuantities[m.id] ?? defaultQty;
-                                final strengthStr =
-                                    (m.strength != null &&
-                                        m.strength!.isNotEmpty)
-                                    ? ' [${m.strength}]'
-                                    : '';
-                                buffer.writeln(
-                                  '${i + 1}. ${m.name}$strengthStr - Order: $qty units (Current Stock: ${m.stock})',
-                                );
-                              }
-                              buffer.writeln(
-                                '------------------------------------',
-                              );
-                              buffer.writeln(
-                                'Total Items: ${selectedItems.length} Products',
-                              );
-                              buffer.writeln(
-                                'Total Order Quantity: $totalOrderUnits Units',
-                              );
-                              buffer.writeln(
-                                'Est. Value: ${currency.format(totalOrderValue)}',
-                              );
-                              buffer.writeln(
-                                'Please confirm dispatch & delivery timing. Thank you!',
-                              );
+                  Builder(
+                    builder: (_) {
+                      String buildShortageText() {
+                        final buffer = StringBuffer();
+                        buffer.writeln(
+                          '📦 *PURCHASE ORDER (કમી-બુક / SHORTAGE)*',
+                        );
+                        if (wholesalerNameCtrl.text.trim().isNotEmpty) {
+                          buffer.writeln(
+                            '🏢 Wholesaler: ${wholesalerNameCtrl.text.trim()}',
+                          );
+                        }
+                        buffer.writeln(
+                          '📅 Date: ${DateFormat("dd/MM/yyyy").format(DateTime.now())}',
+                        );
+                        buffer.writeln(
+                          '🏪 Store: ${context.read<AuthProvider>().pharmacyName}',
+                        );
+                        buffer.writeln(
+                          '------------------------------------',
+                        );
+                        for (int i = 0; i < selectedItems.length; i++) {
+                          final m = selectedItems[i];
+                          final defaultQty = math.max(
+                            10,
+                            (m.minStockAlert * 2) - m.stock,
+                          );
+                          final qty =
+                              customQuantities[m.id] ?? defaultQty;
+                          final strengthStr =
+                              (m.strength != null && m.strength!.isNotEmpty)
+                              ? ' [${m.strength}]'
+                              : '';
+                          buffer.writeln(
+                            '${i + 1}. ${m.name}$strengthStr - Order: $qty units (Current Stock: ${m.stock})',
+                          );
+                        }
+                        buffer.writeln(
+                          '------------------------------------',
+                        );
+                        buffer.writeln(
+                          'Total Items: ${selectedItems.length} Products',
+                        );
+                        buffer.writeln(
+                          'Total Order Quantity: $totalOrderUnits Units',
+                        );
+                        buffer.writeln(
+                          'Est. Value: ${currency.format(totalOrderValue)}',
+                        );
+                        buffer.writeln(
+                          'Please confirm dispatch & delivery timing. Thank you!',
+                        );
+                        return buffer.toString();
+                      }
 
-                              Clipboard.setData(
-                                ClipboardData(text: buffer.toString()),
-                              );
-                              Navigator.pop(modalCtx);
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Row(
-                                    children: [
-                                      Icon(
-                                        Icons.check_circle_rounded,
-                                        color: Colors.white,
-                                        size: 18,
+                      return Row(
+                        children: [
+                          OutlinedButton(
+                            onPressed: selectedItems.isEmpty
+                                ? null
+                                : () {
+                                    Clipboard.setData(
+                                      ClipboardData(text: buildShortageText()),
+                                    );
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text('Shortage order copied!'),
+                                        backgroundColor: Color(0xFF059669),
                                       ),
-                                      SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          '✓ WhatsApp Shortage Order copied! Paste in WhatsApp to send to distributor.',
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  backgroundColor: Color(0xFF059669),
-                                  duration: Duration(seconds: 3),
+                                    );
+                                  },
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 14,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: const Icon(Icons.copy_rounded, size: 18),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: ElevatedButton.icon(
+                              onPressed: selectedItems.isEmpty
+                                  ? null
+                                  : () async {
+                                      final orderText = buildShortageText();
+                                      final phone = wholesalerPhoneCtrl.text.trim();
+                                      Navigator.pop(modalCtx);
+                                      await WhatsAppShareService.launchWhatsApp(
+                                        context,
+                                        phone: phone,
+                                        message: orderText,
+                                      );
+                                    },
+                              icon: const Icon(Icons.send_rounded, size: 18),
+                              label: const Text(
+                                'Send WhatsApp Order to Wholesaler',
+                                style: TextStyle(fontWeight: FontWeight.bold),
+                              ),
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: const Color(0xFF059669),
+                                foregroundColor: Colors.white,
+                                padding: const EdgeInsets.symmetric(vertical: 14),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
                                 ),
-                              );
-                            },
-                      icon: const Icon(Icons.send_rounded, size: 18),
-                      label: const Text(
-                        'Copy WhatsApp Order to Wholesaler',
-                        style: TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: const Color(0xFF059669),
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                      ),
-                    ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
                 ],
               ),
@@ -3421,7 +3516,10 @@ class InventoryScreen extends StatelessWidget {
           },
         );
       },
-    );
+    ).whenComplete(() {
+      wholesalerPhoneCtrl.dispose();
+      wholesalerNameCtrl.dispose();
+    });
   }
 
   Widget _buildShortageFilterChip(

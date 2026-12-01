@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/api/api_service.dart';
 import '../../core/constants/app_colors.dart';
+import '../../core/services/whatsapp_share_service.dart';
 import '../../models/supplier_model.dart';
+import '../../widgets/subscription_renewal_modal.dart';
 
 class SuppliersScreen extends StatefulWidget {
   const SuppliersScreen({super.key});
@@ -261,7 +263,12 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
     );
   }
 
-  void _showAddSupplierDialog() {
+  Future<void> _showAddSupplierDialog() async {
+    final allowed = await SubscriptionRenewalModal.guardWriteAccess(
+      context,
+      featureName: 'Add Supplier',
+    );
+    if (!allowed || !mounted) return;
     final nameCtrl = TextEditingController();
     final contactCtrl = TextEditingController();
     final mobileCtrl = TextEditingController();
@@ -331,7 +338,7 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
                       controller: mobileCtrl,
                       keyboardType: TextInputType.phone,
                       decoration: const InputDecoration(
-                        labelText: 'Mobile Number',
+                        labelText: 'WhatsApp / Mobile Number',
                         hintText: 'e.g. 9825123456',
                       ),
                     ),
@@ -626,6 +633,40 @@ class _SuppliersScreenState extends State<SuppliersScreen> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                                    ),
+                                  ],
+                                  if (s.mobile != null && s.mobile!.trim().isNotEmpty) ...[
+                                    const SizedBox(height: 10),
+                                    InkWell(
+                                      onTap: () => WhatsAppShareService.launchWhatsApp(
+                                        context,
+                                        phone: s.mobile,
+                                        message: 'Hello ${s.supplierName}, contacting from Pharmacy.',
+                                      ),
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFFECFDF5),
+                                          borderRadius: BorderRadius.circular(8),
+                                          border: Border.all(color: const Color(0xFFA7F3D0)),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            const Icon(Icons.chat_rounded, size: 14, color: Color(0xFF059669)),
+                                            const SizedBox(width: 6),
+                                            Text(
+                                              'WhatsApp: ${s.mobile}',
+                                              style: const TextStyle(
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: Color(0xFF065F46),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
                                     ),
                                   ],
                                 ],

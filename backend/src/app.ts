@@ -3,6 +3,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import routes from './routes';
 import publicLegalPages from './routes/publicLegalPages';
+import adminLicenseRoutes from './routes/adminLicenseRoutes';
 import { errorHandler } from './middleware/errorHandler';
 import { notFoundHandler } from './middleware/notFound';
 import { checkDatabaseHealth } from './config/database';
@@ -42,6 +43,7 @@ app.use('/api', (req, res, next) => {
 
 // Body parsing middleware
 app.use(express.json({ limit: '10mb' }));
+app.use(express.urlencoded({ extended: false }));
 
 // Root endpoint
 app.get('/', (_req: Request, res: Response) => {
@@ -73,8 +75,9 @@ app.get('/health', async (_req: Request, res: Response) => {
   }
 });
 
-// Public legal pages (Play Console Privacy Policy & Account Deletion HTTPS URLs)
+// Public legal pages & admin license activation portal
 app.use('/', publicLegalPages);
+app.use('/', adminLicenseRoutes);
 
 // API Routes
 app.use('/api', routes);

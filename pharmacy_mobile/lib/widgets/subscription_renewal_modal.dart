@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../core/constants/app_colors.dart';
+import '../core/services/storage_service.dart';
+import '../providers/auth_provider.dart';
 import '../providers/subscription_provider.dart';
 
 /// Google Play-compliant Store License & Plan Status sheet.
@@ -30,6 +32,74 @@ class SubscriptionRenewalModal extends StatefulWidget {
         pharmacyName: pharmacyName,
       ),
     );
+  }
+
+  /// Blocks write actions when the store license is expired (Read-Only Mode).
+  /// Returns `true` when allowed, or displays a Play-compliant info dialog and returns `false`.
+  static Future<bool> guardWriteAccess(
+    BuildContext context, {
+    required String featureName,
+  }) async {
+    final sub = context.read<SubscriptionProvider>();
+    if (!sub.isExpired && sub.canBill) {
+      return true;
+    }
+
+    final auth = context.read<AuthProvider>();
+    final pharmacyId = auth.pharmacyId > 0
+        ? auth.pharmacyId
+        : StorageService.getCurrentPharmacyId();
+    final pharmacyName = auth.pharmacyName;
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+        title: const Row(
+          children: [
+            Icon(Icons.lock_outline_rounded, color: Color(0xFFDC2626), size: 22),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Read-Only Mode Active',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
+        content: Text(
+          '$featureName is locked because your trial & grace period have expired.\n\n'
+          'Your past bills, reports, stock list, returns & Udhar settlement remain open. '
+          'Share Store ID #$pharmacyId with DavaSetu Admin to renew your license.',
+          style: const TextStyle(fontSize: 13.5, height: 1.45, color: Color(0xFF334155)),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogCtx),
+            child: const Text('Close'),
+          ),
+          ElevatedButton.icon(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: AppColors.primary,
+              foregroundColor: Colors.white,
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+            ),
+            onPressed: () {
+              Navigator.pop(dialogCtx);
+              SubscriptionRenewalModal.show(
+                context,
+                pharmacyId: pharmacyId,
+                pharmacyName: pharmacyName,
+              );
+            },
+            icon: const Icon(Icons.verified_user_outlined, size: 17),
+            label: const Text('License Details'),
+          ),
+        ],
+      ),
+    );
+
+    return false;
   }
 
   @override
@@ -222,15 +292,15 @@ class _SubscriptionRenewalModalState extends State<SubscriptionRenewalModal> {
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: const Color(0xFFBFDBFE)),
               ),
-              child: const Row(
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.info_outline_rounded, size: 16, color: Color(0xFF1D4ED8)),
-                  SizedBox(width: 8),
+                  const Icon(Icons.info_outline_rounded, size: 16, color: Color(0xFF1D4ED8)),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      'Your store license is managed by your DavaSetu PC Software or pharmacy administrator. Once activated, tap Refresh below to sync your mobile access.',
-                      style: TextStyle(
+                      'No PC or laptop? Share Store ID #${widget.pharmacyId} with DavaSetu Admin to activate Mobile-Only Pro, or manage via DavaSetu PC Software. Then tap Refresh below.',
+                      style: const TextStyle(
                         fontSize: 11.5,
                         color: Color(0xFF1E40AF),
                         height: 1.4,

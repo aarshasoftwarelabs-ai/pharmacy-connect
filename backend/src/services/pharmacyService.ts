@@ -22,7 +22,117 @@ export interface PharmacyProfile {
   };
 }
 
+export const PLAN_NAMES: Record<string, string> = {
+  MOBILE_YEARLY: 'Mobile-Only Pro (1-Year Pass)',
+  MONTHLY: 'Monthly Pro',
+  HALF_YEARLY: 'Half-Yearly Pro (6-Month Pass)',
+  YEARLY: 'Yearly Pro',
+  LIFETIME: 'Founder Lifetime',
+};
+
+export const PLAN_DURATIONS_MONTHS: Record<string, number> = {
+  MONTHLY: 1,
+  HALF_YEARLY: 6,
+  MOBILE_YEARLY: 12,
+  YEARLY: 12,
+};
+
+export const PLAN_AMOUNTS_INR: Record<string, number> = {
+  MONTHLY: 799.00,
+  HALF_YEARLY: 3499.00,
+  MOBILE_YEARLY: 1499.00,
+  YEARLY: 5999.00,
+  LIFETIME: 24999.00,
+};
+
+export type LicenseStatus = 'ACTIVE' | 'TRIAL' | 'EXPIRING_SOON' | 'GRACE_PERIOD' | 'EXPIRED';
+
+export interface SubscriptionSummary {
+  pharmacyId: number;
+  pharmacyName: string;
+  planType: string;
+  planName: string;
+  trialStartDate?: string;
+  subscriptionEndDate: string | null;
+  daysRemaining: number;
+  rawDaysRemaining: number;
+  status: LicenseStatus;
+  canBill: boolean;
+  isMobileOnly: boolean;
+  supportsPc: boolean;
+  pricing: {
+    mobileYearly: number;
+    originalPrice: number;
+    dailyPrice: string;
+    discountPercent: number;
+    currency: string;
+  };
+}
+
 export class PharmacyService {
+  static computeSubscriptionSummary(pharmacy: PharmacyProfile): SubscriptionSummary {
+    const planType = pharmacy.planType || 'FREE_TRIAL';
+    const now = new Date();
+    let endDate = pharmacy.subscriptionEndDate ? new Date(pharmacy.subscriptionEndDate) : null;
+
+    if (!endDate && planType === 'FREE_TRIAL') {
+      const start = pharmacy.trialStartDate ? new Date(pharmacy.trialStartDate) : now;
+      endDate = new Date(start.getTime() + 14 * 24 * 60 * 60 * 1000);
+    }
+
+    let daysRemaining = 0;
+    let status: LicenseStatus = 'ACTIVE';
+
+    if (planType === 'LIFETIME') {
+      status = 'ACTIVE';
+      daysRemaining = 9999;
+    } else if (endDate) {
+      const diffMs = endDate.getTime() - now.getTime();
+      daysRemaining = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+
+      if (daysRemaining > 15) {
+        status = planType === 'FREE_TRIAL' ? 'TRIAL' : 'ACTIVE';
+      } else if (daysRemaining >= 0 && daysRemaining <= 15) {
+        status = 'EXPIRING_SOON';
+      } else if (daysRemaining >= -7 && daysRemaining < 0) {
+        status = 'GRACE_PERIOD';
+      } else {
+        status = 'EXPIRED';
+      }
+    } else {
+      status = 'TRIAL';
+      daysRemaining = 14;
+    }
+
+    return {
+      pharmacyId: pharmacy.id,
+      pharmacyName: pharmacy.name,
+      planType,
+      planName: PLAN_NAMES[planType] || '14-Day Free Trial',
+      trialStartDate: pharmacy.trialStartDate,
+      subscriptionEndDate: endDate ? endDate.toISOString() : null,
+      daysRemaining: Math.max(0, daysRemaining),
+      rawDaysRemaining: daysRemaining,
+      status,
+      canBill: status !== 'EXPIRED',
+      isMobileOnly: planType === 'MOBILE_YEARLY',
+      supportsPc: planType !== 'MOBILE_YEARLY',
+      pricing: {
+        mobileYearly: 1499,
+        originalPrice: 2499,
+        dailyPrice: '4.10',
+        discountPercent: 40,
+        currency: 'INR',
+      },
+    };
+  }
+
+  static async getSubscriptionSummary(pharmacyId: number): Promise<SubscriptionSummary | null> {
+    const pharmacy = await PharmacyService.getPharmacyById(pharmacyId);
+    if (!pharmacy) return null;
+    return PharmacyService.computeSubscriptionSummary(pharmacy);
+  }
+
   static async getPharmacyById(id: number): Promise<PharmacyProfile | null> {
     const query = `
       SELECT p.id, p.owner_id AS "ownerId", p.name, p.address, p.phone, p.email, p.reg_no AS "regNo",
@@ -133,6 +243,63 @@ export class PharmacyService {
     }
 
     return { pharmacy, payment: paymentRecord };
+  }
+
+  /**
+   * Extend or activate a store's subscription plan from current expiry (or now if expired).
+   */
+  static async activatePlanForStore(
+    pharmacyId: number,
+    options: {
+      planType: string;
+      durationMonths?: number;
+      amount?: number;
+      paymentMethod?: string;
+      transactionId?: string;
+      upiId?: string;
+      agentNote?: string;
+    }
+  ): Promise<{ pharmacy: PharmacyProfile; payment?: any; summary: SubscriptionSummary } | null> {
+    const { planType } = options;
+    if (!(planType in PLAN_AMOUNTS_INR)) {
+      throw new Error('Unsupported subscription plan type');
+    }
+
+    const current = await PharmacyService.getPharmacyById(pharmacyId);
+    if (!current) return null;
+
+    const monthsToAdd = options.durationMonths && options.durationMonths > 0
+      ? options.durationMonths
+      : (PLAN_DURATIONS_MONTHS[planType] ?? 1);
+
+    let endDate: string | null = null;
+    if (planType !== 'LIFETIME') {
+      let baseDate = new Date();
+      if (current.subscriptionEndDate) {
+        const existingEnd = new Date(current.subscriptionEndDate);
+        if (existingEnd > baseDate) {
+          baseDate = existingEnd;
+        }
+      }
+      baseDate.setMonth(baseDate.getMonth() + monthsToAdd);
+      endDate = baseDate.toISOString();
+    }
+
+    const result = await PharmacyService.updateSubscriptionPlan(pharmacyId, planType, endDate, {
+      amount: options.amount ?? PLAN_AMOUNTS_INR[planType],
+      paymentMethod: options.paymentMethod || 'UPI',
+      transactionId: options.transactionId,
+      upiId: options.upiId,
+      agentNote: options.agentNote || (planType === 'MOBILE_YEARLY' ? 'Mobile-Only 1-Year Pass (No PC/Laptop)' : undefined),
+      durationMonths: monthsToAdd,
+    });
+
+    if (!result) return null;
+    return {
+      pharmacy: result.pharmacy,
+      payment: result.payment,
+      summary: PharmacyService.computeSubscriptionSummary(result.pharmacy),
+    };
   }
 
   static async getSubscriptionPayments(pharmacyId: number): Promise<any[]> {

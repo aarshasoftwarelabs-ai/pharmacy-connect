@@ -130,7 +130,12 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
             constraints: const BoxConstraints(minWidth: 34, minHeight: 34),
             icon: const Icon(Icons.qr_code_scanner_rounded, color: AppColors.primary, size: 21),
             tooltip: 'Staff Barcode Scanner Mode (બારકોડ સ્કેનર)',
-            onPressed: () {
+            onPressed: () async {
+              final allowed = await SubscriptionRenewalModal.guardWriteAccess(
+                context,
+                featureName: 'Staff Barcode Scanner',
+              );
+              if (!allowed || !context.mounted) return;
               Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => const StaffScannerScreen()),
@@ -356,7 +361,14 @@ class _DashboardScreenState extends State<DashboardScreen> with SingleTickerProv
                       children: [
                         Expanded(
                           child: ElevatedButton.icon(
-                            onPressed: () => CameraBarcodeScannerScreen.open(context),
+                            onPressed: () async {
+                              final allowed = await SubscriptionRenewalModal.guardWriteAccess(
+                                context,
+                                featureName: 'Camera Barcode Scanner',
+                              );
+                              if (!allowed || !context.mounted) return;
+                              CameraBarcodeScannerScreen.open(context);
+                            },
                             style: ElevatedButton.styleFrom(
                               backgroundColor: Colors.white,
                               foregroundColor: AppColors.primaryDark,

@@ -4,7 +4,9 @@ import 'package:provider/provider.dart';
 import '../../core/constants/app_colors.dart';
 import '../../core/services/storage_service.dart';
 import '../../core/services/thermal_printer_service.dart';
+import '../../core/services/whatsapp_share_service.dart';
 import '../../widgets/bluetooth_printer_modal.dart';
+import '../../widgets/subscription_renewal_modal.dart';
 import '../../core/api/api_endpoints.dart';
 import '../../core/api/api_service.dart';
 import '../../providers/auth_provider.dart';
@@ -93,61 +95,32 @@ class _OrdersScreenState extends State<OrdersScreen> {
     }
   }
 
-  /// Sends or resends a bill invoice via WhatsApp/SMS with honest feedback.
+  /// Opens direct mobile WhatsApp / SMS share sheet (works without PC/Meta Cloud API).
   Future<void> _resendInvoiceWhatsApp(Map<String, dynamic> bill) async {
-    final billNo = bill['bill_number']?.toString() ?? 'Invoice';
+    final allowed = await SubscriptionRenewalModal.guardWriteAccess(
+      context,
+      featureName: 'Share Invoice (WhatsApp / SMS)',
+    );
+    if (!allowed || !mounted) return;
+
+    final pharmacy = StorageService.getPharmacy();
+    final storeName = pharmacy?['name']?.toString() ?? 'DavaSetu Pharmacy';
     final billId = int.tryParse(bill['id']?.toString() ?? '');
-    if (billId == null || billId <= 0) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Offline bill is not synced to cloud yet.'),
-          backgroundColor: AppColors.warning,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
-    }
 
-    final phone = (bill['customer_phone'] ?? '').toString().trim();
-    if (phone.isEmpty) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No customer phone number on this bill.'),
-          backgroundColor: AppColors.warning,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-      return;
-    }
-
-    final res = await ApiService.post(ApiEndpoints.resendBillMessage(billId), {});
-    if (!mounted) return;
-    if (res.success) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Row(
-            children: [
-              const Icon(Icons.send_rounded, color: Colors.white, size: 18),
-              const SizedBox(width: 8),
-              Expanded(child: Text('Invoice $billNo dispatched via WhatsApp!')),
-            ],
-          ),
-          backgroundColor: const Color(0xFF059669),
-          behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        ),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(res.message ?? 'Failed to send WhatsApp invoice'),
-          backgroundColor: AppColors.error,
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
+    await WhatsAppShareService.showCustomerBillShareSheet(
+      context,
+      bill: bill,
+      storeName: storeName,
+      onAfterLaunch: (phone) async {
+        if (billId != null && billId > 0) {
+          try {
+            await ApiService.post(ApiEndpoints.resendBillMessage(billId), {
+              'phone': phone,
+            });
+          } catch (_) {}
+        }
+      },
+    );
   }
 
   @override

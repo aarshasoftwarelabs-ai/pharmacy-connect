@@ -3,7 +3,7 @@ import jwt from 'jsonwebtoken';
 import pool from '../config/database';
 import { env } from '../config/env';
 import { AuthUser } from '../middleware/auth';
-import { PharmacyService } from '../services/pharmacyService';
+import { PharmacyService, PLAN_AMOUNTS_INR, PLAN_DURATIONS_MONTHS } from '../services/pharmacyService';
 import { verifyRazorpayOrderPayment } from './paymentController';
 
 export class PharmacyController {
@@ -95,78 +95,14 @@ export class PharmacyController {
         return res.status(403).json({ success: false, message: 'Forbidden: Store access denied' });
       }
 
-      const pharmacy = await PharmacyService.getPharmacyById(pharmacyId);
-      if (!pharmacy) {
+      const summary = await PharmacyService.getSubscriptionSummary(pharmacyId);
+      if (!summary) {
         return res.status(404).json({ success: false, message: 'Pharmacy not found' });
       }
 
-      const planType = pharmacy.planType || 'FREE_TRIAL';
-      const now = new Date();
-      let endDate = pharmacy.subscriptionEndDate ? new Date(pharmacy.subscriptionEndDate) : null;
-
-      // If trial without end date, default to 14 days from trial start or now
-      if (!endDate && planType === 'FREE_TRIAL') {
-        const start = pharmacy.trialStartDate ? new Date(pharmacy.trialStartDate) : now;
-        endDate = new Date(start.getTime() + 14 * 24 * 60 * 60 * 1000);
-      }
-
-      let daysRemaining = 0;
-      let status: 'ACTIVE' | 'TRIAL' | 'EXPIRING_SOON' | 'GRACE_PERIOD' | 'EXPIRED' = 'ACTIVE';
-
-      if (planType === 'LIFETIME') {
-        status = 'ACTIVE';
-        daysRemaining = 9999;
-      } else if (endDate) {
-        const diffMs = endDate.getTime() - now.getTime();
-        daysRemaining = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-
-        if (daysRemaining > 15) {
-          status = planType === 'FREE_TRIAL' ? 'TRIAL' : 'ACTIVE';
-        } else if (daysRemaining >= 0 && daysRemaining <= 15) {
-          status = 'EXPIRING_SOON';
-        } else if (daysRemaining >= -7 && daysRemaining < 0) {
-          status = 'GRACE_PERIOD';
-        } else {
-          status = 'EXPIRED';
-        }
-      } else {
-        status = 'TRIAL';
-        daysRemaining = 14;
-      }
-
-      const canBill = status !== 'EXPIRED';
-
-      const planNames: Record<string, string> = {
-        MOBILE_YEARLY: 'Mobile-Only Pro (1-Year Pass)',
-        MONTHLY: 'Monthly Pro',
-        HALF_YEARLY: 'Half-Yearly Pro (6-Month Pass)',
-        YEARLY: 'Yearly Pro',
-        LIFETIME: 'Founder Lifetime',
-      };
-
       res.status(200).json({
         success: true,
-        data: {
-          pharmacyId: pharmacy.id,
-          pharmacyName: pharmacy.name,
-          planType,
-          planName: planNames[planType] || '14-Day Free Trial',
-          trialStartDate: pharmacy.trialStartDate,
-          subscriptionEndDate: endDate ? endDate.toISOString() : null,
-          daysRemaining: Math.max(0, daysRemaining),
-          rawDaysRemaining: daysRemaining,
-          status,
-          canBill,
-          isMobileOnly: planType === 'MOBILE_YEARLY',
-          supportsPc: planType !== 'MOBILE_YEARLY',
-          pricing: {
-            mobileYearly: 1499,
-            originalPrice: 2499,
-            dailyPrice: '4.10',
-            discountPercent: 40,
-            currency: 'INR'
-          }
-        }
+        data: summary,
       });
     } catch (error: any) {
       console.error('Error getting subscription status:', error);
@@ -197,26 +133,12 @@ export class PharmacyController {
         return res.status(403).json({ success: false, message: 'Forbidden: Store access denied' });
       }
 
-      const defaultDurations: Record<string, number> = {
-        MONTHLY: 1,
-        HALF_YEARLY: 6,
-        MOBILE_YEARLY: 12,
-        YEARLY: 12,
-      };
-      const defaultAmounts: Record<string, number> = {
-        MONTHLY: 799.00,
-        HALF_YEARLY: 3499.00,
-        MOBILE_YEARLY: 1499.00,
-        YEARLY: 5999.00,
-        LIFETIME: 24999.00,
-      };
-
-      if (!(planType in defaultAmounts)) {
+      if (!(planType in PLAN_AMOUNTS_INR)) {
         return res.status(400).json({ success: false, message: 'Unsupported subscription plan type' });
       }
 
       const role = ((req as any).user?.role || '').toUpperCase();
-      const canonicalAmount = defaultAmounts[planType];
+      const canonicalAmount = PLAN_AMOUNTS_INR[planType];
       const paymentRef = String(razorpayPaymentId || transactionId || '').trim();
       let verifiedAmount = canonicalAmount;
 
@@ -253,47 +175,22 @@ export class PharmacyController {
         verifiedAmount = parseFloat(amount) || canonicalAmount;
       }
 
-      const current = await PharmacyService.getPharmacyById(pharmacyId);
-      if (!current) {
-        return res.status(404).json({ success: false, message: 'Pharmacy not found' });
-      }
-
-      let endDate: string | null = null;
-      const monthsToAdd = role === 'ADMIN' && durationMonths
+      const parsedDuration = role === 'ADMIN' && durationMonths
         ? parseInt(durationMonths, 10)
-        : (defaultDurations[planType] ?? 1);
+        : (PLAN_DURATIONS_MONTHS[planType] ?? 1);
 
-      if (planType !== 'LIFETIME') {
-        let baseDate = new Date();
-
-        if (current.subscriptionEndDate) {
-          const existingEnd = new Date(current.subscriptionEndDate);
-          if (existingEnd > baseDate) {
-            // User is renewing early: extend from their current expiry date without losing remaining days!
-            baseDate = existingEnd;
-          }
-        }
-
-        baseDate.setMonth(baseDate.getMonth() + monthsToAdd);
-        endDate = baseDate.toISOString();
-      }
-
-      const result = await PharmacyService.updateSubscriptionPlan(
-        pharmacyId,
+      const result = await PharmacyService.activatePlanForStore(pharmacyId, {
         planType,
-        endDate,
-        {
-          amount: verifiedAmount,
-          paymentMethod: paymentMethod || 'RAZORPAY',
-          transactionId: paymentRef || undefined,
-          upiId: upiId || undefined,
-          agentNote: agentNote || (planType === 'MOBILE_YEARLY' ? 'Mobile-Only 1-Year Pass (No PC/Laptop)' : undefined),
-          durationMonths: monthsToAdd,
-        }
-      );
+        durationMonths: parsedDuration,
+        amount: verifiedAmount,
+        paymentMethod: paymentMethod || 'RAZORPAY',
+        transactionId: paymentRef || undefined,
+        upiId: upiId || undefined,
+        agentNote,
+      });
 
       if (!result) {
-        return res.status(500).json({ success: false, message: 'Failed to update subscription in database' });
+        return res.status(404).json({ success: false, message: 'Pharmacy not found' });
       }
 
       res.status(200).json({

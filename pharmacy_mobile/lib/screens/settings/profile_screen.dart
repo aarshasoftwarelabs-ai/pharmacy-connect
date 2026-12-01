@@ -53,19 +53,318 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
   }
 
+  String _nonEmptyOr(dynamic primary, [String? secondary, String fallback = 'Not provided']) {
+    final p = primary?.toString().trim() ?? '';
+    if (p.isNotEmpty) return p;
+    final s = secondary?.trim() ?? '';
+    if (s.isNotEmpty) return s;
+    return fallback;
+  }
+
+  Future<void> _showEditStoreDetailsSheet(BuildContext context) async {
+    final auth = context.read<AuthProvider>();
+    final pharmacy = Map<String, dynamic>.from(StorageService.getPharmacy() ?? <String, dynamic>{});
+
+    final nameCtrl = TextEditingController(
+      text: _nonEmptyOr(pharmacy['name'], auth.pharmacyName, ''),
+    );
+    final dlCtrl = TextEditingController(
+      text: _nonEmptyOr(
+        pharmacy['regNo'] ?? pharmacy['reg_no'] ?? pharmacy['drug_license_number'],
+        null,
+        '',
+      ),
+    );
+    final gstCtrl = TextEditingController(
+      text: _nonEmptyOr(pharmacy['gstin'], null, ''),
+    );
+    final phoneCtrl = TextEditingController(
+      text: _nonEmptyOr(pharmacy['phone'], auth.user?.phone, ''),
+    );
+    final emailCtrl = TextEditingController(
+      text: _nonEmptyOr(pharmacy['email'], auth.user?.email, ''),
+    );
+    final addressCtrl = TextEditingController(
+      text: _nonEmptyOr(pharmacy['address'], null, ''),
+    );
+
+    final formKey = GlobalKey<FormState>();
+    bool isSaving = false;
+
+    await showModalBottomSheet(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (modalCtx, setModalState) {
+            return Padding(
+              padding: EdgeInsets.only(bottom: MediaQuery.of(modalCtx).viewInsets.bottom),
+              child: SafeArea(
+                top: true,
+                bottom: false,
+                child: Container(
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 24),
+                  child: SingleChildScrollView(
+                    child: Form(
+                      key: formKey,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Center(
+                            child: Container(
+                              width: 36,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFCBD5E1),
+                                borderRadius: BorderRadius.circular(2),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          Row(
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.all(8),
+                                decoration: BoxDecoration(
+                                  color: AppColors.primarySubtle,
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Icon(Icons.edit_note_rounded, color: AppColors.primary, size: 22),
+                              ),
+                              const SizedBox(width: 10),
+                              const Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Edit Store & Licenses',
+                                      style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: AppColors.textPrimary),
+                                    ),
+                                    Text(
+                                      'Changes sync directly to cloud & invoices',
+                                      style: TextStyle(fontSize: 11.5, color: AppColors.textSecondary),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                onPressed: isSaving ? null : () => Navigator.pop(sheetCtx),
+                                icon: const Icon(Icons.close_rounded, color: AppColors.textMuted),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          _buildEditField(
+                            controller: nameCtrl,
+                            label: 'Pharmacy Name *',
+                            hint: 'e.g. DavaSetu Pharmacy',
+                            icon: Icons.storefront_rounded,
+                            validator: (v) => (v == null || v.trim().isEmpty) ? 'Pharmacy name is required' : null,
+                          ),
+                          const SizedBox(height: 12),
+                          _buildEditField(
+                            controller: dlCtrl,
+                            label: 'Drug License No. (Form 20/21)',
+                            hint: 'e.g. GJ-AMD-123456',
+                            icon: Icons.badge_outlined,
+                            textCapitalization: TextCapitalization.characters,
+                          ),
+                          const SizedBox(height: 12),
+                          _buildEditField(
+                            controller: gstCtrl,
+                            label: 'GSTIN Number',
+                            hint: 'e.g. 24AAAAA0000A1Z5',
+                            icon: Icons.receipt_long_outlined,
+                            textCapitalization: TextCapitalization.characters,
+                            validator: (v) {
+                              final g = v?.trim() ?? '';
+                              if (g.isNotEmpty && g.length != 15) {
+                                return 'GSTIN must be 15 characters (or leave blank)';
+                              }
+                              return null;
+                            },
+                          ),
+                          const SizedBox(height: 12),
+                          _buildEditField(
+                            controller: phoneCtrl,
+                            label: 'Pharmacy Helpline',
+                            hint: '10-digit phone number',
+                            icon: Icons.phone_android_rounded,
+                            keyboardType: TextInputType.phone,
+                          ),
+                          const SizedBox(height: 12),
+                          _buildEditField(
+                            controller: emailCtrl,
+                            label: 'Official Email',
+                            hint: 'store@example.com',
+                            icon: Icons.mail_outline_rounded,
+                            keyboardType: TextInputType.emailAddress,
+                          ),
+                          const SizedBox(height: 12),
+                          _buildEditField(
+                            controller: addressCtrl,
+                            label: 'Store Address',
+                            hint: 'Shop no, street, city',
+                            icon: Icons.location_on_outlined,
+                            maxLines: 2,
+                          ),
+                          const SizedBox(height: 18),
+                          SizedBox(
+                            height: 48,
+                            child: ElevatedButton.icon(
+                              onPressed: isSaving
+                                  ? null
+                                  : () async {
+                                      if (!(formKey.currentState?.validate() ?? false)) return;
+                                      final messenger = ScaffoldMessenger.of(context);
+                                      setModalState(() => isSaving = true);
+
+                                      final cleanGstin = gstCtrl.text.trim().toUpperCase();
+                                      final cleanDl = dlCtrl.text.trim().toUpperCase();
+                                      final payload = <String, dynamic>{
+                                        'name': nameCtrl.text.trim(),
+                                        'address': addressCtrl.text.trim().isEmpty
+                                            ? (pharmacy['address']?.toString() ?? 'India')
+                                            : addressCtrl.text.trim(),
+                                        'phone': phoneCtrl.text.trim(),
+                                        'email': emailCtrl.text.trim(),
+                                        'regNo': cleanDl,
+                                        'gstin': cleanGstin,
+                                        'gstRegistered': cleanGstin.isNotEmpty,
+                                      };
+
+                                      final res = await ApiService.put(
+                                        ApiEndpoints.pharmacyDetails(auth.pharmacyId),
+                                        payload,
+                                      );
+
+                                      if (!mounted) return;
+                                      if (res.success) {
+                                        final updatedMap = res.data is Map
+                                            ? Map<String, dynamic>.from(res.data as Map)
+                                            : <String, dynamic>{...pharmacy, ...payload};
+                                        await auth.updatePharmacySnapshot(updatedMap);
+                                        if (sheetCtx.mounted) Navigator.pop(sheetCtx);
+                                        if (mounted) {
+                                          setState(() {});
+                                          messenger.showSnackBar(
+                                            const SnackBar(
+                                              behavior: SnackBarBehavior.floating,
+                                              backgroundColor: Color(0xFF059669),
+                                              content: Text('Store identification & licenses updated!'),
+                                            ),
+                                          );
+                                        }
+                                      } else {
+                                        if (sheetCtx.mounted) setModalState(() => isSaving = false);
+                                        messenger.showSnackBar(
+                                          SnackBar(
+                                            behavior: SnackBarBehavior.floating,
+                                            backgroundColor: AppColors.error,
+                                            content: Text(res.message ?? 'Could not update store profile'),
+                                          ),
+                                        );
+                                      }
+                                    },
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: AppColors.primary,
+                                foregroundColor: Colors.white,
+                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                                elevation: 0,
+                              ),
+                              icon: isSaving
+                                  ? const SizedBox(
+                                      width: 16,
+                                      height: 16,
+                                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                    )
+                                  : const Icon(Icons.save_rounded, size: 18),
+                              label: Text(
+                                isSaving ? 'Saving...' : 'Save Changes',
+                                style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+
+    nameCtrl.dispose();
+    dlCtrl.dispose();
+    gstCtrl.dispose();
+    phoneCtrl.dispose();
+    emailCtrl.dispose();
+    addressCtrl.dispose();
+  }
+
+  Widget _buildEditField({
+    required TextEditingController controller,
+    required String label,
+    required String hint,
+    required IconData icon,
+    TextInputType keyboardType = TextInputType.text,
+    TextCapitalization textCapitalization = TextCapitalization.none,
+    int maxLines = 1,
+    String? Function(String?)? validator,
+  }) {
+    return TextFormField(
+      controller: controller,
+      keyboardType: keyboardType,
+      textCapitalization: textCapitalization,
+      maxLines: maxLines,
+      validator: validator,
+      style: const TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        prefixIcon: Icon(icon, size: 18, color: AppColors.primary),
+        filled: true,
+        fillColor: const Color(0xFFF8FAFC),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: const BorderSide(color: AppColors.primary, width: 1.5),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
     final subProvider = context.watch<SubscriptionProvider>();
     final sub = subProvider.subscription;
     final pharmacy = StorageService.getPharmacy();
-    final phoneStr = auth.user?.phone?.isNotEmpty == true ? auth.user!.phone! : (pharmacy?['phone']?.toString() ?? 'Not provided');
-    final emailStr = auth.user?.email.isNotEmpty == true ? auth.user!.email : (pharmacy?['email']?.toString() ?? 'Not provided');
-    final gstStr = pharmacy?['gstin']?.toString() ?? 'Not registered';
-    final dlStr = pharmacy?['regNo']?.toString() ??
-        pharmacy?['reg_no']?.toString() ??
-        pharmacy?['drug_license_number']?.toString() ??
-        'Not provided';
+    final phoneStr = _nonEmptyOr(pharmacy?['phone'], auth.user?.phone, 'Not provided');
+    final emailStr = _nonEmptyOr(pharmacy?['email'], auth.user?.email, 'Not provided');
+    final gstStr = _nonEmptyOr(pharmacy?['gstin'], null, 'Not registered');
+    final dlStr = _nonEmptyOr(
+      pharmacy?['regNo'] ?? pharmacy?['reg_no'] ?? pharmacy?['drug_license_number'],
+      null,
+      'Not provided',
+    );
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -445,9 +744,32 @@ class _ProfileScreenState extends State<ProfileScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Store Identification & Licenses',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Store Identification & Licenses',
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: AppColors.textPrimary),
+                        ),
+                      ),
+                      if (!auth.isStaff && auth.pharmacyId > 0)
+                        TextButton.icon(
+                          onPressed: () => _showEditStoreDetailsSheet(context),
+                          icon: const Icon(Icons.edit_rounded, size: 15, color: AppColors.primary),
+                          label: const Text(
+                            'Edit',
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: AppColors.primary),
+                          ),
+                          style: TextButton.styleFrom(
+                            backgroundColor: AppColors.primarySubtle,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                          ),
+                        ),
+                    ],
                   ),
                   const SizedBox(height: 14),
                   _buildSmartRow(

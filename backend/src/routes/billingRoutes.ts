@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { BillingController } from '../controllers/billingController';
 import { authenticate } from '../middleware/auth';
+import { requireActiveLicense } from '../middleware/requireActiveLicense';
 import { requirePermission } from '../middleware/requirePermission';
 
 const router = Router();
@@ -8,7 +9,7 @@ const router = Router();
 router.use(authenticate);
 
 // Live Mobile-to-PC Wireless Scanner Sync (strictly authenticated & isolated per store)
-router.post('/live-scan', requirePermission('BILLING_CREATE'), BillingController.pushLiveScan);
+router.post('/live-scan', requirePermission('BILLING_CREATE'), requireActiveLicense, BillingController.pushLiveScan);
 router.get('/pending-scans/:pharmacyId', requirePermission('BILLING_VIEW'), BillingController.getPendingScans);
 router.delete('/pending-scans/:pharmacyId/:scanId', requirePermission('BILLING_CREATE'), BillingController.acknowledgeScan);
 router.delete('/pending-scans/:pharmacyId', requirePermission('BILLING_CREATE'), BillingController.clearPendingScans);
@@ -28,10 +29,10 @@ import multer from 'multer';
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
 // Create a new bill
-router.post('/', requirePermission('BILLING_CREATE'), BillingController.createBill);
+router.post('/', requirePermission('BILLING_CREATE'), requireActiveLicense, BillingController.createBill);
 
 // Scan Prescription AI
-router.post('/scan-prescription', requirePermission('BILLING_CREATE'), upload.single('prescriptionImage'), BillingController.scanPrescription);
+router.post('/scan-prescription', requirePermission('BILLING_CREATE'), requireActiveLicense, upload.single('prescriptionImage'), BillingController.scanPrescription);
 
 // Update delivery assignment & cash collection
 router.patch('/:billId/delivery', requirePermission('BILLING_CREATE'), BillingController.updateDelivery);
@@ -43,6 +44,6 @@ router.post('/:billId/cancel', requirePermission('BILLING_CREATE'), BillingContr
 router.patch('/:billId/mark-paid', requirePermission('BILLING_CREATE'), BillingController.markBillPaid);
 
 // Resend automated bill invoice via WhatsApp/SMS gateway
-router.post('/:billId/send-message', requirePermission('BILLING_CREATE'), BillingController.resendBillMessage);
+router.post('/:billId/send-message', requirePermission('BILLING_CREATE'), requireActiveLicense, BillingController.resendBillMessage);
 
 export default router;
