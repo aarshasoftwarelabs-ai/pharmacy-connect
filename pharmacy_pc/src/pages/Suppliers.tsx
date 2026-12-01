@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useOutletContext } from 'react-router-dom';
+import { DashboardOutletContext } from '../services/pharmacyService';
 import { SupplierService, Supplier } from '../services/supplierService';
 import {
   Plus, Edit2, Trash2, Search, Building2, Phone, Mail, MapPin,
@@ -141,6 +143,7 @@ const INITIAL_FORM_STATE: Partial<Supplier> = {
 };
 
 export default function Suppliers() {
+  const outletCtx = useOutletContext<DashboardOutletContext | undefined>();
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -379,7 +382,11 @@ export default function Suppliers() {
           </button>
           
           <button
-            onClick={handleOpenAdd}
+            onClick={() =>
+              outletCtx?.isLicenseExpired
+                ? outletCtx.requestUpgrade('Add / Edit Supplier')
+                : handleOpenAdd()
+            }
             className="flex items-center px-5 py-2.5 bg-gradient-to-r from-pharmacy-500 to-emerald-500 hover:from-pharmacy-600 hover:to-emerald-600 text-white rounded-xl text-sm font-bold shadow-lg shadow-emerald-500/30 transition-all hover:scale-[1.02]"
           >
             <Plus className="w-4 h-4 mr-2" />

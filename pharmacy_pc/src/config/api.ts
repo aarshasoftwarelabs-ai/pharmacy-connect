@@ -55,6 +55,22 @@ export const apiFetch = async (url: string, options: RequestInit = {}) => {
     }
   }
 
+  if (response.status === 403) {
+    try {
+      const cloned = response.clone();
+      const body = await cloned.json();
+      if (body?.code === 'LICENSE_EXPIRED') {
+        window.dispatchEvent(
+          new CustomEvent('license_expired', {
+            detail: { message: body?.message },
+          })
+        );
+      }
+    } catch {
+      // Ignore non-JSON 403 responses
+    }
+  }
+
   if (response.status === 502 || response.status === 504) {
     throw new Error('Cannot connect to the backend server. Please make sure the backend is running.');
   }

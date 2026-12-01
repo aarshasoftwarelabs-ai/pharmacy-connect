@@ -26,6 +26,30 @@ export interface PharmacyProfile {
   };
 }
 
+export interface SubscriptionSummary {
+  pharmacyId: number;
+  pharmacyName: string;
+  planType: string;
+  planName: string;
+  trialStartDate?: string;
+  subscriptionEndDate: string | null;
+  daysRemaining: number;
+  rawDaysRemaining: number;
+  status: 'ACTIVE' | 'EXPIRING_SOON' | 'GRACE_PERIOD' | 'EXPIRED' | string;
+  canBill: boolean;
+  isMobileOnly: boolean;
+  supportsPc: boolean;
+}
+
+export interface DashboardOutletContext {
+  profile: PharmacyProfile | null;
+  subscriptionStatus: SubscriptionSummary | null;
+  isTrialExpired: () => boolean;
+  isLicenseExpired: boolean;
+  canBill: boolean;
+  requestUpgrade: (featureName?: string) => void;
+}
+
 export class PharmacyService {
   static async getPharmacyProfile(pharmacyId: number): Promise<PharmacyProfile> {
     const response = await apiFetch(`${API_BASE_URL}/pharmacies/${pharmacyId}`);
@@ -90,5 +114,16 @@ export class PharmacyService {
     
     const result = await response.json();
     return result.data;
+  }
+
+  static async getSubscriptionStatus(pharmacyId: number): Promise<SubscriptionSummary | null> {
+    try {
+      const response = await apiFetch(`${API_BASE_URL}/pharmacies/${pharmacyId}/subscription-status`);
+      if (!response.ok) return null;
+      const result = await response.json();
+      return (result?.data ?? result) as SubscriptionSummary;
+    } catch {
+      return null;
+    }
   }
 }

@@ -1,5 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
-import { Printer, MessageCircle, Receipt, User, CalendarDays, IndianRupee, RefreshCw, Loader2, AlertCircle, X, Smartphone, Sparkles, CheckCircle2 } from 'lucide-react';
+import { useOutletContext, useNavigate } from 'react-router-dom';
+import { Printer, MessageCircle, Receipt, User, CalendarDays, IndianRupee, RefreshCw, Loader2, AlertCircle, X, Smartphone, Sparkles, CheckCircle2, Lock } from 'lucide-react';
+import { DashboardOutletContext } from '../services/pharmacyService';
 import { motion, Variants } from 'framer-motion';
 import { BillingService } from '../services/billingService';
 import { Bill } from '../types/billing';
@@ -23,6 +25,9 @@ const itemVariants: Variants = {
 };
 
 export default function Billing() {
+  const outletCtx = useOutletContext<DashboardOutletContext | undefined>();
+  const navigate = useNavigate();
+  const isLicenseExpired = outletCtx?.isLicenseExpired === true;
   const [bills, setBills] = useState<Bill[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -212,7 +217,28 @@ export default function Billing() {
           {/* Left Column: Direct POS Billing Form */}
           <div className="xl:col-span-8 h-full">
             <motion.div variants={itemVariants} className="h-full">
-              <OfflineBillForm onSuccess={handleBillCreated} />
+              {isLicenseExpired ? (
+                <div className="bg-white rounded-[2rem] p-8 shadow-sm border border-red-200 flex flex-col items-center justify-center text-center min-h-[420px]">
+                  <div className="w-16 h-16 rounded-2xl bg-red-50 border border-red-200 flex items-center justify-center mb-4">
+                    <Lock className="w-8 h-8 text-red-600" />
+                  </div>
+                  <h3 className="text-xl font-extrabold text-slate-900 mb-2">
+                    New POS Billing Locked (Read-Only Mode)
+                  </h3>
+                  <p className="text-sm text-slate-600 max-w-md mb-6 leading-relaxed">
+                    Your license has expired. You can still view past bills, print receipts, settle pending Udhar, and process returns on the right. Renew your subscription to create new POS bills.
+                  </p>
+                  <button
+                    onClick={() => navigate('/settings')}
+                    className="px-6 py-3 bg-pharmacy-600 hover:bg-pharmacy-700 text-white rounded-xl text-sm font-bold shadow-md flex items-center gap-2 transition-colors"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    Renew Subscription in Settings
+                  </button>
+                </div>
+              ) : (
+                <OfflineBillForm onSuccess={handleBillCreated} />
+              )}
             </motion.div>
           </div>
 

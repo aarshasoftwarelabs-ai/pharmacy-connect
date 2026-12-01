@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useOutletContext } from 'react-router-dom';
 import { 
   Package, 
   AlertTriangle, 
@@ -18,7 +19,7 @@ import {
 } from 'lucide-react';
 import { fetchMedicines, createMedicine, updateMedicine, deleteMedicine, generateMissingBarcodes, lookupMedicineByBarcode } from '../services/medicineService';
 import { fetchDistributors, Distributor } from '../services/distributorService';
-import { PharmacyService, PharmacyProfile } from '../services/pharmacyService';
+import { PharmacyService, PharmacyProfile, DashboardOutletContext } from '../services/pharmacyService';
 import { Medicine } from '../types/medicine';
 import MedicineForm from '../components/medicines/MedicineForm';
 import { AudioAlert } from '../utils/audioAlertService';
@@ -31,6 +32,7 @@ import ShortageBookModule from '../components/inventory/ShortageBookModule';
 import { BatchService } from '../services/batchService';
 
 export default function Inventory() {
+  const outletCtx = useOutletContext<DashboardOutletContext | undefined>();
   const [activeInventoryTab, setActiveInventoryTab] = useState<'STOCK' | 'EXPIRY_RETURNS' | 'SHORTAGE_BOOK' | 'CSV_IMPORT' | 'DEAD_STOCK'>('STOCK');
   const [searchTerm, setSearchTerm] = useState('');
   const [medicines, setMedicines] = useState<Medicine[]>([]);
@@ -370,7 +372,11 @@ export default function Inventory() {
 
 
           <button 
-            onClick={() => setIsAddModalOpen(true)}
+            onClick={() =>
+              outletCtx?.isLicenseExpired
+                ? outletCtx.requestUpgrade('Add / Edit Medicine')
+                : setIsAddModalOpen(true)
+            }
             className="flex items-center px-4 py-2 bg-pharmacy-600 text-white rounded-lg text-sm font-medium hover:bg-pharmacy-700 shadow-sm shadow-pharmacy-500/30 transition-all"
           >
             <Plus className="w-4 h-4 mr-2" /> Add Medicine

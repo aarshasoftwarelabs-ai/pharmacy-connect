@@ -452,6 +452,7 @@ export default function Settings() {
                 }
               );
               alert(`Payment successful! Welcome to ${plan.title}.\nPayment ID: ${response.razorpay_payment_id}`);
+              window.dispatchEvent(new Event('subscription_updated'));
               window.location.reload();
             } else {
               alert('Payment verification failed. Please contact support.');

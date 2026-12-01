@@ -3,8 +3,8 @@ import { useState, useEffect } from 'react';
 import Sidebar from '../components/layout/Sidebar';
 import Header from '../components/layout/Header';
 import MobileBottomNav from '../components/layout/MobileBottomNav';
-import { PharmacyService, PharmacyProfile } from '../services/pharmacyService';
-import { Lock, Sparkles, Bell, X, Smartphone } from 'lucide-react';
+import { PharmacyService, PharmacyProfile, SubscriptionSummary } from '../services/pharmacyService';
+import { Lock, Sparkles, Bell, X, Smartphone, AlertTriangle, ShieldAlert } from 'lucide-react';
 import { io } from 'socket.io-client';
 import { getPharmacyId } from '../config/development';
 import NewOrderRingModal, { RingAlertData } from '../components/layout/NewOrderRingModal';
@@ -33,9 +33,11 @@ export default function DashboardLayout() {
   const { title, subtitle } = getPageTitle();
 
   const [profile, setProfile] = useState<PharmacyProfile | null>(null);
+  const [subscriptionStatus, setSubscriptionStatus] = useState<SubscriptionSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [notification, setNotification] = useState<{title: string, message: string} | null>(null);
   const [ringAlert, setRingAlert] = useState<RingAlertData | null>(null);
+  const [licenseModalInfo, setLicenseModalInfo] = useState<{ featureName?: string; message?: string } | null>(null);
   const navigate = useNavigate();
 
   const getActualPharmacyId = () => {
@@ -57,17 +59,35 @@ export default function DashboardLayout() {
       return;
     }
 
-    const fetchProfile = async () => {
+    const fetchProfileAndLicense = async () => {
       try {
-        const data = await PharmacyService.getPharmacyProfile(pharmId);
+        const [data, subStatus] = await Promise.all([
+          PharmacyService.getPharmacyProfile(pharmId),
+          PharmacyService.getSubscriptionStatus(pharmId),
+        ]);
         setProfile(data);
+        if (subStatus) setSubscriptionStatus(subStatus);
       } catch (error) {
         console.error('Failed to fetch pharmacy profile', error);
       } finally {
         setLoading(false);
       }
     };
-    fetchProfile();
+    fetchProfileAndLicense();
+
+    const handleLicenseExpiredEvent = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ message?: string }>).detail;
+      setLicenseModalInfo({
+        featureName: 'POS Billing & Stock Writes',
+        message: detail?.message,
+      });
+      fetchProfileAndLicense();
+    };
+    const handleSubscriptionUpdated = () => {
+      fetchProfileAndLicense();
+    };
+    window.addEventListener('license_expired', handleLicenseExpiredEvent);
+    window.addEventListener('subscription_updated', handleSubscriptionUpdated);
 
     // Global Socket for Notifications (authenticated + store-isolated)
     const socketUrl = import.meta.env.VITE_SOCKET_URL || 'https://pharmacy-backend-e210.onrender.com';
@@ -163,30 +183,55 @@ export default function DashboardLayout() {
     });
 
     return () => {
+      window.removeEventListener('license_expired', handleLicenseExpiredEvent);
+      window.removeEventListener('subscription_updated', handleSubscriptionUpdated);
       socket.disconnect();
     };
   }, []);
 
   const isTrialExpired = () => {
+    if (subscriptionStatus) {
+      return subscriptionStatus.status === 'EXPIRED' || !subscriptionStatus.canBill;
+    }
     if (!profile || !profile.trialStartDate) return false;
-    const trialStart = new Date(profile.trialStartDate);
-    const now = new Date();
-    const diffTime = Math.abs(now.getTime() - trialStart.getTime());
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)); 
-    return diffDays > 15;
+    const plan = profile?.planType || 'FREE_TRIAL';
+    if (plan === 'LIFETIME') return false;
+    const now = Date.now();
+    if (plan === 'FREE_TRIAL') {
+      const trialStart = new Date(profile.trialStartDate).getTime();
+      const diffDays = Math.ceil((now - trialStart) / (1000 * 60 * 60 * 24));
+      return diffDays > 21; // 14-day free trial + 7-day grace period
+    }
+    if (profile.subscriptionEndDate) {
+      const endMs = new Date(profile.subscriptionEndDate).getTime();
+      return now > endMs + 7 * 24 * 60 * 60 * 1000;
+    }
+    return false;
   };
 
-  const planType = profile?.planType || 'FREE_TRIAL';
-  const isMobileOnly = planType === 'MOBILE_YEARLY' || profile?.isMobileOnly === true;
-  const isTrialLocked = isTrialExpired() && planType === 'FREE_TRIAL';
+  const planType = subscriptionStatus?.planType || profile?.planType || 'FREE_TRIAL';
+  const isMobileOnly =
+    planType === 'MOBILE_YEARLY' ||
+    subscriptionStatus?.isMobileOnly === true ||
+    profile?.isMobileOnly === true;
+  const isLicenseExpired = isTrialExpired();
+  const canBill = !isLicenseExpired;
+
+  const requestUpgrade = (featureName?: string) => {
+    setLicenseModalInfo({
+      featureName: featureName || 'This feature',
+    });
+  };
 
   const path = location.pathname;
-  const isSettingsPage = path.includes('settings');
-  const isRestrictedRoute = path.includes('inventory') || path.includes('reports');
+  const isSettingsPage =
+    path.includes('settings') || path.includes('pharmacy-profile') || path.includes('help-support');
 
-  // If plan is MOBILE_YEARLY, all PC desktop pages are locked except Settings (so they can upgrade to PC plan)
+  // If plan is MOBILE_YEARLY, all PC desktop pages are locked except Settings/Profile (so they can upgrade to PC plan)
   const showMobileOnlyLock = isMobileOnly && !isSettingsPage;
-  const showLockScreen = isTrialLocked && isRestrictedRoute;
+  const licenseStatus = subscriptionStatus?.status;
+  const daysLeft = subscriptionStatus?.daysRemaining ?? 0;
+  const storeId = subscriptionStatus?.pharmacyId || profile?.id || getActualPharmacyId();
 
   return (
     <div className="h-screen h-[100dvh] bg-slate-50 flex overflow-hidden relative">
@@ -244,25 +289,59 @@ export default function DashboardLayout() {
                   </button>
                 </div>
               </div>
-            ) : showLockScreen ? (
-              <div className="flex flex-col items-center justify-center h-[70vh] text-center max-w-md mx-auto">
-                <div className="w-20 h-20 bg-slate-100 rounded-full flex items-center justify-center mb-6 shadow-inner">
-                  <Lock className="w-10 h-10 text-slate-400" />
-                </div>
-                <h2 className="text-2xl font-bold text-slate-800 mb-2">Feature Locked</h2>
-                <p className="text-slate-600 mb-8">
-                  Your 15-day free trial has expired. Upgrade your plan to unlock {title}, Smart Analytics, and unlimited billing.
-                </p>
-                <button 
-                  onClick={() => navigate('/settings')}
-                  className="bg-pharmacy-600 text-white px-8 py-3 rounded-xl font-bold shadow-lg shadow-pharmacy-500/30 hover:bg-pharmacy-700 transition-colors flex items-center"
-                >
-                  <Sparkles className="w-5 h-5 mr-2" />
-                  View Upgrade Plans
-                </button>
-              </div>
             ) : (
-              <Outlet context={{ profile, isTrialExpired }} />
+              <>
+                {(isLicenseExpired || licenseStatus === 'GRACE_PERIOD' || licenseStatus === 'EXPIRING_SOON') && !isMobileOnly && (
+                  <div
+                    className={`mb-4 rounded-2xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 print:hidden ${
+                      isLicenseExpired
+                        ? 'bg-red-50 border-red-200 text-red-900'
+                        : licenseStatus === 'GRACE_PERIOD'
+                        ? 'bg-orange-50 border-orange-200 text-orange-900'
+                        : 'bg-amber-50 border-amber-200 text-amber-900'
+                    }`}
+                  >
+                    <div className="flex items-start sm:items-center gap-3">
+                      {isLicenseExpired ? (
+                        <ShieldAlert className="w-5 h-5 text-red-600 flex-shrink-0 mt-0.5 sm:mt-0" />
+                      ) : (
+                        <AlertTriangle className="w-5 h-5 text-amber-600 flex-shrink-0 mt-0.5 sm:mt-0" />
+                      )}
+                      <div className="text-xs sm:text-sm">
+                        <div className="font-extrabold flex flex-wrap items-center gap-2">
+                          <span>
+                            {isLicenseExpired
+                              ? 'License Expired — Read-Only Mode Active'
+                              : licenseStatus === 'GRACE_PERIOD'
+                              ? `Grace Period: ${daysLeft} day${daysLeft === 1 ? '' : 's'} left before Read-Only lock`
+                              : `License Expiring Soon: ${daysLeft} day${daysLeft === 1 ? '' : 's'} remaining`}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-md bg-white/80 border border-current/20 text-[11px] font-bold">
+                            Store ID #{storeId}
+                          </span>
+                        </div>
+                        <p className="text-xs opacity-90 mt-0.5">
+                          {isLicenseExpired
+                            ? 'Past bills, reports, stock list, returns & Udhar settlement stay open. New billing & inventory/supplier edits are locked.'
+                            : 'Renew your subscription in Settings to prevent any interruption in POS billing & inventory updates.'}
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => navigate('/settings')}
+                      className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shadow-sm transition-colors flex items-center gap-1.5 self-start sm:self-center ${
+                        isLicenseExpired
+                          ? 'bg-red-600 hover:bg-red-700 text-white'
+                          : 'bg-amber-600 hover:bg-amber-700 text-white'
+                      }`}
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      {isLicenseExpired ? 'Renew Plan' : 'Manage Plan'}
+                    </button>
+                  </div>
+                )}
+                <Outlet context={{ profile, subscriptionStatus, isTrialExpired, isLicenseExpired, canBill, requestUpgrade }} />
+              </>
             )}
           </div>
         </main>
@@ -301,6 +380,53 @@ export default function DashboardLayout() {
       )}
       {/* Global New Order Ring Alert Modal */}
       <NewOrderRingModal alert={ringAlert} onDismiss={() => setRingAlert(null)} />
+
+      {/* Read-Only License Expired Modal */}
+      {licenseModalInfo && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 print:hidden">
+          <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200">
+            <div className="flex items-start justify-between gap-3 mb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-red-100 text-red-600 flex items-center justify-center">
+                  <Lock className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900">Read-Only Mode Active</h3>
+                  <p className="text-xs text-slate-500 font-semibold">Store ID #{storeId}</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setLicenseModalInfo(null)}
+                className="text-slate-400 hover:text-slate-600 p-1"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-sm text-slate-600 leading-relaxed mb-5">
+              {licenseModalInfo.message ||
+                `${licenseModalInfo.featureName || 'This action'} is locked because your trial & grace period have expired. You can still view past bills, reports, stock, settle Udhar & process returns.`}
+            </p>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                onClick={() => setLicenseModalInfo(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100"
+              >
+                Close
+              </button>
+              <button
+                onClick={() => {
+                  setLicenseModalInfo(null);
+                  navigate('/settings');
+                }}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-pharmacy-600 hover:bg-pharmacy-700 text-white flex items-center gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                Renew / Upgrade Plan
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
