@@ -11,6 +11,7 @@ import { AudioAlert } from '../../utils/audioAlertService';
 import { io } from 'socket.io-client';
 import { offlineSyncService } from '../../services/offlineSyncService';
 import { isScheduleH1MedicineName } from '../../services/scheduleH1Service';
+import { ALLOWED_GST_RATES, DEFAULT_GST_RATE, normalizeGstRate } from '../../utils/gstUtils';
 
 interface Props {
   onSuccess: () => void;
@@ -84,7 +85,7 @@ export default function OfflineBillForm({ onSuccess }: Props) {
       ? Number(scanItem.unitPrice) 
       : (catMatch?.sellingPrice || catMatch?.mrp || 0);
     const effectiveHsn = scanItem.hsnCode || catMatch?.hsnCode || '30049099';
-    const effectiveGst = scanItem.gstRate !== undefined ? Number(scanItem.gstRate) : (catMatch?.gstRate ?? 5);
+    const effectiveGst = normalizeGstRate(scanItem.gstRate !== undefined ? scanItem.gstRate : catMatch?.gstRate);
 
     AudioAlert.playBarcodeBeep();
     setMobileScanAlert({
@@ -239,7 +240,7 @@ export default function OfflineBillForm({ onSuccess }: Props) {
             quantity: 1,
             unitPrice: match.sellingPrice || 0,
             hsnCode: match.hsnCode || '',
-            gstRate: match.gstRate || 0
+            gstRate: normalizeGstRate(match.gstRate)
           }];
         }
         return [...prev, {
@@ -249,7 +250,7 @@ export default function OfflineBillForm({ onSuccess }: Props) {
           quantity: 1,
           unitPrice: match.sellingPrice || 0,
           hsnCode: match.hsnCode || '',
-          gstRate: match.gstRate || 0
+          gstRate: normalizeGstRate(match.gstRate)
         }];
       });
     } else {
@@ -272,7 +273,7 @@ export default function OfflineBillForm({ onSuccess }: Props) {
         const name = auto.name;
         const price = Number(auto.sellingPrice || auto.mrp || 0);
         const hsn = auto.hsnCode || '30049099';
-        const gst = auto.gstRate !== undefined ? Number(auto.gstRate) : 5;
+        const gst = normalizeGstRate(auto.gstRate);
 
         setBarcodeStatus({ 
           type: 'success', 
@@ -337,7 +338,7 @@ export default function OfflineBillForm({ onSuccess }: Props) {
   }, [catalogue]);
 
   const handleAddItem = () => {
-    setItems(prev => [...prev, { medicineName: '', quantity: 1, unitPrice: 0, hsnCode: '', gstRate: 0 }]);
+    setItems(prev => [...prev, { medicineName: '', quantity: 1, unitPrice: 0, hsnCode: '', gstRate: DEFAULT_GST_RATE }]);
   };
 
   const handleRemoveItem = (index: number) => {
@@ -387,7 +388,7 @@ export default function OfflineBillForm({ onSuccess }: Props) {
       newItems[index].packCount = pack;
       newItems[index].isLooseTablet = false;
       newItems[index].hsnCode = selectedMedicine.hsnCode || '';
-      newItems[index].gstRate = selectedMedicine.gstRate || 0;
+      newItems[index].gstRate = normalizeGstRate(selectedMedicine.gstRate);
     } else if (field === 'medicineName' && typeof value === 'string') {
       // Fallback exact match if typed manually without selecting
       const match = catalogue.find(m => m.name.toLowerCase() === value.toLowerCase());
@@ -400,7 +401,7 @@ export default function OfflineBillForm({ onSuccess }: Props) {
         newItems[index].packCount = pack;
         newItems[index].isLooseTablet = false;
         newItems[index].hsnCode = match.hsnCode || '';
-        newItems[index].gstRate = match.gstRate || 0;
+        newItems[index].gstRate = normalizeGstRate(match.gstRate);
       }
     }
     
@@ -494,7 +495,7 @@ export default function OfflineBillForm({ onSuccess }: Props) {
               quantity: item.quantity || 1,
               unitPrice: match?.sellingPrice || 0,
               hsnCode: match?.hsnCode || '',
-              gstRate: match?.gstRate || 0
+              gstRate: normalizeGstRate(match?.gstRate)
             };
           });
           setExtractedCount(newItems.length);
@@ -883,14 +884,12 @@ export default function OfflineBillForm({ onSuccess }: Props) {
                     <div className="col-span-4 xl:col-span-2">
                       <select
                         value={item.gstRate}
-                        onChange={(e) => handleItemChange(index, 'gstRate', parseFloat(e.target.value) || 0)}
+                        onChange={(e) => handleItemChange(index, 'gstRate', normalizeGstRate(e.target.value))}
                         className="w-full px-3 py-2 border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm bg-white"
                       >
-                        <option value={0}>0%</option>
-                        <option value={5}>5%</option>
-                        <option value={12}>12%</option>
-                        <option value={18}>18%</option>
-                        <option value={28}>28%</option>
+                        {ALLOWED_GST_RATES.map(rate => (
+                          <option key={rate} value={rate}>{rate}%</option>
+                        ))}
                       </select>
                     </div>
                     <div className="col-span-10 xl:col-span-1 text-right text-sm font-semibold text-slate-700">

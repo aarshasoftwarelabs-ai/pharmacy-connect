@@ -10,7 +10,7 @@ export const ensureSchema = async () => {
       ALTER TABLE medicines ADD COLUMN IF NOT EXISTS barcode VARCHAR(100);
       ALTER TABLE medicines ADD COLUMN IF NOT EXISTS mrp NUMERIC(10,2) DEFAULT 0;
       ALTER TABLE medicines ADD COLUMN IF NOT EXISTS hsn_code VARCHAR(50) DEFAULT '30049099';
-      ALTER TABLE medicines ADD COLUMN IF NOT EXISTS gst_rate NUMERIC(5,2) DEFAULT 12;
+      ALTER TABLE medicines ADD COLUMN IF NOT EXISTS gst_rate NUMERIC(5,2) DEFAULT 5;
       ALTER TABLE medicines ADD COLUMN IF NOT EXISTS manufacturer VARCHAR(255);
       ALTER TABLE medicines ADD COLUMN IF NOT EXISTS expiry_date DATE;
       ALTER TABLE medicines ADD COLUMN IF NOT EXISTS image_url TEXT;

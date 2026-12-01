@@ -27,7 +27,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 48.00,
     sellingPrice: 42.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: true
   },
   {
@@ -42,7 +42,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 48.00,
     sellingPrice: 42.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: true
   },
   {
@@ -57,7 +57,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 34.00,
     sellingPrice: 31.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -72,7 +72,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 24.00,
     sellingPrice: 22.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -87,7 +87,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 223.00,
     sellingPrice: 205.00,
     hsnCode: '30041010',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: true
   },
   {
@@ -102,7 +102,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 20.00,
     sellingPrice: 18.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -117,7 +117,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 132.00,
     sellingPrice: 120.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: true
   },
   {
@@ -132,7 +132,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 155.00,
     sellingPrice: 140.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -147,7 +147,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 160.00,
     sellingPrice: 145.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -162,7 +162,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 144.00,
     sellingPrice: 130.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -177,7 +177,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 56.00,
     sellingPrice: 50.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -192,7 +192,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 47.00,
     sellingPrice: 42.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -207,7 +207,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 242.00,
     sellingPrice: 220.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: true
   },
   {
@@ -222,7 +222,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 45.00,
     sellingPrice: 40.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: true
   },
   {
@@ -237,7 +237,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 115.00,
     sellingPrice: 105.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: true
   },
   {
@@ -252,7 +252,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 218.00,
     sellingPrice: 195.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -267,7 +267,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 22.00,
     sellingPrice: 19.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -282,7 +282,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 128.00,
     sellingPrice: 115.00,
     hsnCode: '30049011',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -297,7 +297,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 140.00,
     sellingPrice: 126.00,
     hsnCode: '30049011',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -312,7 +312,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 130.00,
     sellingPrice: 118.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -327,7 +327,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 108.00,
     sellingPrice: 98.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: true
   },
   {
@@ -342,7 +342,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 135.00,
     sellingPrice: 122.00,
     hsnCode: '30049011',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -357,7 +357,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 152.00,
     sellingPrice: 138.00,
     hsnCode: '30049011',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -372,7 +372,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 65.00,
     sellingPrice: 58.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -387,7 +387,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 42.00,
     sellingPrice: 38.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -402,7 +402,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 52.00,
     sellingPrice: 46.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: true
   },
   {
@@ -417,7 +417,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 198.00,
     sellingPrice: 178.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: true
   },
   {
@@ -432,7 +432,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 25.00,
     sellingPrice: 22.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: true
   },
   {
@@ -447,7 +447,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 195.00,
     sellingPrice: 175.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: true
   },
   {
@@ -462,7 +462,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 160.00,
     sellingPrice: 145.00,
     hsnCode: '30049011',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -477,7 +477,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 41.00,
     sellingPrice: 37.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -492,7 +492,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 46.00,
     sellingPrice: 41.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: true
   },
   {
@@ -507,7 +507,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 116.00,
     sellingPrice: 104.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: true
   },
   {
@@ -522,7 +522,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 118.00,
     sellingPrice: 106.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: true
   },
   {
@@ -537,7 +537,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 124.00,
     sellingPrice: 110.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: true
   },
   {
@@ -552,7 +552,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 62.00,
     sellingPrice: 55.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -567,7 +567,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 23.00,
     sellingPrice: 21.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -582,7 +582,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 145.00,
     sellingPrice: 130.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -597,7 +597,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 360.00,
     sellingPrice: 325.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -612,7 +612,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 24.00,
     sellingPrice: 21.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -627,7 +627,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 115.00,
     sellingPrice: 102.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   },
   {
@@ -642,7 +642,7 @@ export const MASTER_MEDICINES: MasterMedicine[] = [
     mrp: 42.00,
     sellingPrice: 37.00,
     hsnCode: '30049099',
-    gstRate: 12,
+    gstRate: 5,
     prescriptionRequired: false
   }
 ];

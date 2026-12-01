@@ -9,7 +9,7 @@
 
 **DavaSetu** મેડિકલ સ્ટોર્સ અને ક્લિનિક/ડિસ્પેન્સરી ચલાવતા **કેમિસ્ટ્સ અને ડોક્ટર્સ** માટે બનાવેલું ઓલ-ઇન-વન **Cloud Pharmacy Management & Billing Software** છે.
 
-- **PC / Laptop (Windows Desktop App & Web Browser)** અને **Mobile App (Android)** બંને એક જ ક્લાઉડ ડેટાબેઝ સાથે રીઅલ-ટાઇમમાં સિંક રહે છે.
+- **PC / Laptop (Windows Desktop App )** અને **Mobile App (Android)** બંને એક જ ક્લાઉડ ડેટાબેઝ સાથે રીઅલ-ટાઇમમાં સિંક રહે છે.
 - સ્ટોર પર ઈન્ટરનેટ બંધ હોય ત્યારે પણ **Offline Billing** ચાલુ રહે છે અને ઈન્ટરનેટ પાછું આવતાં જ બિલ્સ ઓટોમેટિક ક્લાઉડ પર સિંક થઈ જાય છે.
 
 ---
@@ -27,7 +27,7 @@
 4. **AI Prescription Scanner:**
    - પ્રિસ્ક્રિપ્શનનો ફોટો/PDF અપલોડ કરવાથી AI દર્દીનું નામ અને દવાઓનું લિસ્ટ વાંચીને બિલ કાર્ટમાં ઉમેરે છે.
 5. **GST અને પ્રિન્ટિંગ સપોર્ટ:**
-   - `0%`, `5%`, `12%`, `18%`, `28%` GST સ્લેબ (CGST / SGST / Taxable Amount) સાથે બિલ.
+   - `5%` અને `18%` GST સ્લેબ (CGST / SGST / Taxable Amount) સાથે બિલ.
    - **Thermal 58mm**, **Thermal 80mm**, અને **A4** પ્રિન્ટ ફોર્મેટ (Windows Desktop App માં ડાયરેક્ટ Silent Thermal Printing સપોર્ટ સાથે).
 6. **WhatsApp ડિજિટલ બિલ:**
    - બિલ બનતાં જ ગ્રાહકના WhatsApp નંબર પર બિલની ડિટેલ મોકલી શકાય છે (Settings માંથી WhatsApp/Auto-Print ચાલુ કે બંધ કરી શકાય છે).
@@ -78,7 +78,7 @@
 ---
 
 ### F. સ્ટાફ મેનેજમેન્ટ અને સુરક્ષા (Role-Based Access)
-- **Owner Login:** Password અથવા Email OTP દ્વારા લોગિન.
+- **Owner Login:** Email OTP દ્વારા લોગિન.
 - **Staff 4-Digit PIN Login:** સ્ટાફ (`MANAGER`, `PHARMACIST`, `BILLER`) પોતાના મોબાઈલ નંબર અને **4-અંકના PIN** થી લોગિન કરી શકે છે.
 - **Granular Permissions:** માલિક નક્કી કરી શકે છે કે કયો સ્ટાફ કયું મોડ્યુલ (Billing, Inventory, Purchases, Reports, Settings વગેરે) જોઈ કે વાપરી શકે.
 - **Mobile Staff Scanner Mode:** મોબાઈલમાં સ્ટાફ લોગિન કરે ત્યારે સીધો ફાસ્ટ બારકોડ સ્કેનર + બિલિંગ મોડ ખુલે છે.

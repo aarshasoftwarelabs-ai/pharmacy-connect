@@ -669,11 +669,11 @@ export const testPrintThermalReceipt = async (
         unitPrice: 32.50,
         mrp: 35.00,
         lineTotal: 65.00,
-        gstRate: 12,
+        gstRate: 5,
         hsnCode: '300490',
-        taxableAmount: 58.04,
-        cgst: 3.48,
-        sgst: 3.48
+        taxableAmount: 61.90,
+        cgst: 1.55,
+        sgst: 1.55
       },
       {
         medicineId: 'pantocid40',
@@ -682,19 +682,19 @@ export const testPrintThermalReceipt = async (
         unitPrice: 95.00,
         mrp: 105.00,
         lineTotal: 95.00,
-        gstRate: 12,
+        gstRate: 5,
         hsnCode: '300490',
-        taxableAmount: 84.82,
-        cgst: 5.09,
-        sgst: 5.09
+        taxableAmount: 90.48,
+        cgst: 2.26,
+        sgst: 2.26
       }
     ],
     subtotal: 160.00,
     discount: 0,
-    totalTaxableAmount: 142.86,
-    totalCgst: 8.57,
-    totalSgst: 8.57,
-    totalGst: 17.14,
+    totalTaxableAmount: 152.38,
+    totalCgst: 3.81,
+    totalSgst: 3.81,
+    totalGst: 7.62,
     total: 160.00,
     paymentMode: 'CASH',
     paymentStatus: 'PAID',

@@ -16,6 +16,7 @@ import {
   FolderSync
 } from 'lucide-react';
 import { bulkImportMedicines } from '../../services/medicineService';
+import { normalizeGstRate } from '../../utils/gstUtils';
 
 export interface ParsedMedicineRow {
   name: string;
@@ -249,7 +250,7 @@ export default function DistributorCsvImport({ onSuccess }: Props) {
       const mrp = idxMrp !== -1 ? cleanNum(values[idxMrp]) : 0;
       const parsedSelling = idxSelling !== -1 ? cleanNum(values[idxSelling]) : 0;
       const sellingPrice = parsedSelling > 0 ? parsedSelling : (mrp > 0 ? mrp : purchasePrice * 1.25);
-      const gstRate = idxGst !== -1 ? cleanNum(values[idxGst]) || 12 : 12;
+      const gstRate = idxGst !== -1 ? normalizeGstRate(cleanNum(values[idxGst])) : 5;
 
       let isValid = true;
       let validationError = '';

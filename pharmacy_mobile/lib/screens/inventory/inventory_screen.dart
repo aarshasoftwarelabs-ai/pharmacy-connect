@@ -1817,14 +1817,8 @@ class InventoryScreen extends StatelessWidget {
                                           final gst = double.tryParse(
                                             (med['gstRate'] ?? '').toString(),
                                           );
-                                          if (gst != null &&
-                                              [
-                                                0.0,
-                                                5.0,
-                                                12.0,
-                                                18.0,
-                                              ].contains(gst)) {
-                                            selectedGstRate = gst;
+                                          if (gst != null) {
+                                            selectedGstRate = (gst == 18.0 || gst == 28.0) ? 18.0 : 5.0;
                                           }
                                           final ai =
                                               body['aiGenerated'] == true;
@@ -2248,7 +2242,7 @@ class InventoryScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Row(
-                      children: [0.0, 5.0, 12.0, 18.0].map((rate) {
+                      children: [5.0, 18.0].map((rate) {
                         final isSelected = selectedGstRate == rate;
                         return Expanded(
                           child: Padding(

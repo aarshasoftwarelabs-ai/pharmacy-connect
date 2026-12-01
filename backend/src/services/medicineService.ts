@@ -4,7 +4,7 @@ import { liveScanService } from './liveScanService';
 import { getIo } from '../socket';
 
 const ALLOWED_CATEGORIES = ['Tablets', 'Capsules', 'Syrups', 'Injections', 'Ointments', 'Drops', 'Inhalers', 'Others'] as const;
-const ALLOWED_GST_RATES = [0, 5, 12, 18] as const;
+const ALLOWED_GST_RATES = [5, 18] as const;
 const GEMINI_FLASH_MODELS = [
   'gemini-3-flash-preview',
   'gemini-3.8-flash',
@@ -29,11 +29,10 @@ function normalizeCategory(raw: any): string {
   return 'Others';
 }
 
-function normalizeGstRate(raw: any): number {
+export function normalizeGstRate(raw: any): number {
   const num = Number(raw);
-  if ((ALLOWED_GST_RATES as readonly number[]).includes(num)) return num;
-  if (num === 28) return 18;
-  return 12;
+  if (num === 18 || num === 28) return 18;
+  return 5;
 }
 
 async function generateWithGeminiFlash(
@@ -366,7 +365,7 @@ export class MedicineService {
             currentStock: 10,
             barcode: clean,
             hsnCode: '30049099',
-            gstRate: 12,
+            gstRate: 5,
             expiryDate: ''
           }
         };
@@ -405,9 +404,7 @@ export class MedicineService {
       const mrp = Number(data.mrp) || (sellingPrice > 0 ? Math.round(sellingPrice * 1.15) : 0);
       const currentStock = Math.max(0, Number(data.currentStock) || 0);
       const minimumStock = data.minimumStock !== undefined && data.minimumStock !== null ? Number(data.minimumStock) : 10;
-      const gstRate = data.gstRate !== undefined && data.gstRate !== null && !isNaN(Number(data.gstRate))
-        ? Number(data.gstRate)
-        : 12;
+      const gstRate = normalizeGstRate(data.gstRate);
       const parsedExpiry = parseExpiryDate(data.expiryDate);
 
       // Safe unique SKU so constraint never fails
@@ -603,7 +600,7 @@ export class MedicineService {
     }
     if (data.gstRate !== undefined) {
       fields.push(`gst_rate = $${queryIndex++}`);
-      values.push(data.gstRate);
+      values.push(normalizeGstRate(data.gstRate));
     }
     if (data.manufacturer !== undefined) {
       fields.push(`manufacturer = $${queryIndex++}`);
@@ -1133,7 +1130,7 @@ Return ONLY a valid JSON object matching this exact schema:
             packSize: row.packSize || '',
             manufacturer: row.manufacturer || '',
             hsnCode: row.hsnCode || '30049099',
-            gstRate: normalizeGstRate(row.gstRate ?? 12),
+            gstRate: normalizeGstRate(row.gstRate ?? 5),
             prescriptionRequired: Boolean(row.prescriptionRequired),
             isScheduleH1: Boolean(row.isScheduleH1),
           }
@@ -1192,7 +1189,7 @@ Return ONLY a valid JSON object (no markdown) with accurate pharmacological meta
   "dosageForm": "string (e.g. 'Tablet', 'Capsule', 'Syrup', 'Cream', 'Injection')",
   "packSize": "string (standard retail strip/pack size in India, e.g. '10 tablets', '15 tablets', '1 bottle', or '')",
   "hsnCode": "string (Indian GST HSN code, usually '30049099', '30041010', '30042099', or '21069099' for nutraceuticals)",
-  "gstRate": 0 | 5 | 12 | 18 (standard Indian GST slab for this product, typically 12 for most medicines, 5 for life-saving/insulin, 18 for nutraceuticals/cosmeceuticals),
+  "gstRate": 5 | 18 (supported Indian GST slabs in DavaSetu: 5 for medicines/pharma, 18 for nutraceuticals/cosmeceuticals/supplements),
   "prescriptionRequired": boolean (true for Schedule H/H1/antibiotics/cardiac/chronic Rx drugs, false for OTC),
   "isScheduleH1": boolean (true ONLY for Indian CDSCO Schedule H1 antibiotics/anti-TB/habit-forming drugs like Azithromycin, Cefixime, Levofloxacin, Alprazolam, Tramadol, Zolpidem, etc.)
 }`;

@@ -5,6 +5,7 @@ import { X, Save, Sparkles, Wand2, Loader2, Image as ImageIcon, ChevronDown, Sca
 import ModernDatePicker from '../ui/ModernDatePicker';
 import LiveWebcamScanModal from './LiveWebcamScanModal';
 import { lookupMedicineByBarcode, smartAutofillMedicine, scanMedicineBox, ScannedMedicineBoxData } from '../../services/medicineService';
+import { ALLOWED_GST_RATES, normalizeGstRate } from '../../utils/gstUtils';
 
 interface MedicineFormProps {
   medicine?: Medicine | null;
@@ -32,7 +33,7 @@ export default function MedicineForm({ medicine, existingMedicines = [], onClose
     prescriptionRequired: false,
     status: 'Active',
     hsnCode: '',
-    gstRate: 0,
+    gstRate: 5,
   });
 
   const [isSmartLoading, setIsSmartLoading] = useState(false);
@@ -45,7 +46,7 @@ export default function MedicineForm({ medicine, existingMedicines = [], onClose
 
   useEffect(() => {
     if (medicine) {
-      setFormData(medicine);
+      setFormData({ ...medicine, gstRate: normalizeGstRate(medicine.gstRate) });
       if (medicine.barcode && !medicine.name) {
         handleBarcodeLookup(medicine.barcode);
       }
@@ -87,7 +88,7 @@ export default function MedicineForm({ medicine, existingMedicines = [], onClose
           sellingPrice: Number(prev.sellingPrice) || Number(med.sellingPrice) || 0,
           purchasePrice: prev.purchasePrice !== undefined ? Number(prev.purchasePrice) : (med.purchasePrice !== undefined ? Number(med.purchasePrice) : undefined),
           hsnCode: prev.hsnCode || med.hsnCode,
-          gstRate: med.gstRate !== undefined ? med.gstRate : prev.gstRate,
+          gstRate: med.gstRate !== undefined ? normalizeGstRate(med.gstRate) : prev.gstRate,
           barcode: code,
           expiryDate: prev.expiryDate || med.expiryDate || ''
         }));
@@ -110,7 +111,7 @@ export default function MedicineForm({ medicine, existingMedicines = [], onClose
       purchasePrice: formData.purchasePrice !== undefined ? Number(formData.purchasePrice) : undefined,
       minimumStock: Number(formData.minimumStock || 0),
       currentStock: Number(formData.currentStock || 0),
-      gstRate: Number(formData.gstRate || 0)
+      gstRate: normalizeGstRate(formData.gstRate)
     };
     
     onSave(submissionData);
@@ -146,7 +147,7 @@ export default function MedicineForm({ medicine, existingMedicines = [], onClose
           dosageForm: dbMatch.dosageForm || prev.dosageForm,
           packSize: dbMatch.packSize || prev.packSize,
           hsnCode: dbMatch.hsnCode || prev.hsnCode,
-          gstRate: dbMatch.gstRate !== undefined ? dbMatch.gstRate : prev.gstRate,
+          gstRate: dbMatch.gstRate !== undefined ? normalizeGstRate(dbMatch.gstRate) : prev.gstRate,
           prescriptionRequired: dbMatch.prescriptionRequired ?? prev.prescriptionRequired,
           manufacturer: dbMatch.manufacturer || prev.manufacturer,
         }));
@@ -167,7 +168,7 @@ export default function MedicineForm({ medicine, existingMedicines = [], onClose
           packSize: med.packSize || prev.packSize,
           manufacturer: med.manufacturer || prev.manufacturer,
           hsnCode: med.hsnCode || prev.hsnCode || '30049099',
-          gstRate: med.gstRate !== undefined ? med.gstRate : prev.gstRate,
+          gstRate: med.gstRate !== undefined ? normalizeGstRate(med.gstRate) : prev.gstRate,
           prescriptionRequired: med.prescriptionRequired !== undefined ? med.prescriptionRequired : prev.prescriptionRequired,
         }));
 
@@ -231,7 +232,7 @@ export default function MedicineForm({ medicine, existingMedicines = [], onClose
         packSize: prev.packSize || scanned.pack_size || '',
         category: (prev.category && prev.category !== MEDICINE_CATEGORIES[0]) ? prev.category : (matched?.category || prev.category),
         hsnCode: prev.hsnCode || matched?.hsnCode || '',
-        gstRate: Number(prev.gstRate) > 0 ? prev.gstRate : (matched?.gstRate ?? prev.gstRate),
+        gstRate: matched?.gstRate !== undefined ? normalizeGstRate(matched.gstRate) : normalizeGstRate(prev.gstRate),
         batchNumber: scanned.batch_number || prev.batchNumber || '',
         sku: prev.sku || scanned.batch_number || '',
         mfgDate: scanned.mfg_date || prev.mfgDate || '',
@@ -579,7 +580,7 @@ export default function MedicineForm({ medicine, existingMedicines = [], onClose
                           <>
                             <div className="fixed inset-0 z-40" onClick={() => setOpenDropdown(null)}></div>
                             <div className="absolute z-50 w-full mt-1 bg-white border border-slate-200 rounded-xl shadow-xl max-h-60 overflow-y-auto py-1">
-                              {[0, 5, 12, 18, 28].map(rate => (
+                              {ALLOWED_GST_RATES.map(rate => (
                                 <div 
                                   key={rate}
                                   className={`px-4 py-2.5 text-sm cursor-pointer hover:bg-pharmacy-50 hover:text-pharmacy-700 transition-colors ${formData.gstRate === rate ? 'bg-pharmacy-50 text-pharmacy-700 font-bold' : 'text-slate-700'}`}

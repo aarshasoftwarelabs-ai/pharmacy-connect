@@ -9,6 +9,7 @@ import {
 import { fetchMedicines } from '../services/medicineService';
 import MedicineSearchDropdown from '../components/ui/MedicineSearchDropdown';
 import CustomDatePicker from '../components/ui/CustomDatePicker';
+import { ALLOWED_GST_RATES, DEFAULT_GST_RATE, normalizeGstRate } from '../utils/gstUtils';
 
 interface PurchaseItem {
   id?: number;
@@ -70,7 +71,7 @@ export default function Purchases() {
   const [freeQty, setFreeQty] = useState<number>(0);
   const [price, setPrice] = useState<number>(0);
   const [mrp, setMrp] = useState<number>(0);
-  const [gstRate, setGstRate] = useState<number>(12);
+  const [gstRate, setGstRate] = useState<number>(DEFAULT_GST_RATE);
   const [itemDiscount, setItemDiscount] = useState<number>(0);
 
   // AI Scanning state
@@ -233,7 +234,7 @@ export default function Purchases() {
     setFreeQty(0);
     setPrice(0);
     setMrp(0);
-    setGstRate(12);
+    setGstRate(DEFAULT_GST_RATE);
     setItemDiscount(0);
   };
 
@@ -391,7 +392,7 @@ export default function Purchases() {
           const q = Number(item.quantity) || 1;
           const f = Number(item.free_quantity) || 0;
           const m = Number(item.mrp) || p;
-          const gst = Number(item.gst_rate) || 12;
+          const gst = normalizeGstRate(item.gst_rate);
           const disc = Number(item.discount) || 0;
           const gross = p * q;
           const discVal = (gross * disc) / 100;
@@ -524,14 +525,14 @@ export default function Purchases() {
         subtotal: 5850.00,
         discount: 117.00,
         taxable_amount: 5733.00,
-        cgst_amount: 343.98,
-        sgst_amount: 343.98,
+        cgst_amount: 143.33,
+        sgst_amount: 143.33,
         igst_amount: 0,
-        total_tax: 687.96,
-        round_off: 0.04,
-        grand_total: 6421.00,
+        total_tax: 286.65,
+        round_off: 0.35,
+        grand_total: 6020.00,
         paid_amount: 2000.00,
-        balance_amount: 4421.00,
+        balance_amount: 4020.00,
         payment_status: 'PARTIAL',
         notes: 'Cardiac & antibiotic regular stockist delivery. Delivery verified.',
         items: [
@@ -545,12 +546,12 @@ export default function Purchases() {
             mrp: 34.00,
             selling_price: 34.00,
             discount: 2,
-            gst_rate: 12,
+            gst_rate: 5,
             taxable_amount: 1200.50,
-            cgst_amount: 72.03,
-            sgst_amount: 72.03,
+            cgst_amount: 30.01,
+            sgst_amount: 30.01,
             igst_amount: 0,
-            total_amount: 1344.56
+            total_amount: 1260.53
           },
           {
             medicine_name: 'Augmentin 625 Duo Tablet',
@@ -562,12 +563,12 @@ export default function Purchases() {
             mrp: 205.00,
             selling_price: 205.00,
             discount: 2,
-            gst_rate: 12,
+            gst_rate: 5,
             taxable_amount: 2783.20,
-            cgst_amount: 166.99,
-            sgst_amount: 166.99,
+            cgst_amount: 69.58,
+            sgst_amount: 69.58,
             igst_amount: 0,
-            total_amount: 3117.18
+            total_amount: 2922.36
           },
           {
             medicine_name: 'Pan 40 Gastro-Resistant Tablet',
@@ -579,12 +580,12 @@ export default function Purchases() {
             mrp: 155.00,
             selling_price: 155.00,
             discount: 2,
-            gst_rate: 12,
+            gst_rate: 5,
             taxable_amount: 1749.30,
-            cgst_amount: 104.96,
-            sgst_amount: 104.96,
+            cgst_amount: 43.73,
+            sgst_amount: 43.73,
             igst_amount: 0,
-            total_amount: 1959.22
+            total_amount: 1836.77
           }
         ]
       });
@@ -598,13 +599,13 @@ export default function Purchases() {
         subtotal: 7800.00,
         discount: 156.00,
         taxable_amount: 7644.00,
-        cgst_amount: 458.64,
-        sgst_amount: 458.64,
+        cgst_amount: 191.10,
+        sgst_amount: 191.10,
         igst_amount: 0,
-        total_tax: 917.28,
-        round_off: -0.28,
-        grand_total: 8561.00,
-        paid_amount: 8561.00,
+        total_tax: 382.20,
+        round_off: -0.20,
+        grand_total: 8026.00,
+        paid_amount: 8026.00,
         balance_amount: 0.00,
         payment_status: 'PAID',
         notes: 'Paid via ICICI Net Banking on receipt.',
@@ -619,12 +620,12 @@ export default function Purchases() {
             mrp: 132.00,
             selling_price: 132.00,
             discount: 2,
-            gst_rate: 12,
+            gst_rate: 5,
             taxable_amount: 2499.00,
-            cgst_amount: 149.94,
-            sgst_amount: 149.94,
+            cgst_amount: 62.48,
+            sgst_amount: 62.48,
             igst_amount: 0,
-            total_amount: 2798.88
+            total_amount: 2623.95
           },
           {
             medicine_name: 'Telma 40mg Tablet',
@@ -636,12 +637,12 @@ export default function Purchases() {
             mrp: 245.00,
             selling_price: 245.00,
             discount: 2,
-            gst_rate: 12,
+            gst_rate: 5,
             taxable_amount: 5145.00,
-            cgst_amount: 308.70,
-            sgst_amount: 308.70,
+            cgst_amount: 128.63,
+            sgst_amount: 128.63,
             igst_amount: 0,
-            total_amount: 5762.40
+            total_amount: 5402.25
           }
         ]
       });
@@ -1265,13 +1266,14 @@ export default function Purchases() {
                       <span className="font-bold text-slate-600">GST %:</span>
                       <select
                         value={gstRate}
-                        onChange={e => setGstRate(parseInt(e.target.value))}
+                        onChange={e => setGstRate(normalizeGstRate(e.target.value))}
                         className="border border-slate-300 rounded-lg px-2 py-1 bg-white font-semibold outline-none cursor-pointer"
                       >
-                        <option value={0}>0%</option>
-                        <option value={5}>5%</option>
-                        <option value={12}>12% (Standard Pharma)</option>
-                        <option value={18}>18%</option>
+                        {ALLOWED_GST_RATES.map(rate => (
+                          <option key={rate} value={rate}>
+                            {rate === 5 ? '5% (Standard Pharma)' : `${rate}%`}
+                          </option>
+                        ))}
                       </select>
                     </div>
 
@@ -1608,7 +1610,7 @@ export default function Purchases() {
                                 </div>
                               )}
                             </td>
-                            <td className="px-4 py-3 text-right text-slate-600">{it.gst_rate || 12}%</td>
+                            <td className="px-4 py-3 text-right text-slate-600">{it.gst_rate || DEFAULT_GST_RATE}%</td>
                             <td className="px-4 py-3 text-right font-bold text-slate-900">₹{parseFloat(it.total_amount).toFixed(2)}</td>
                           </tr>
                         ))}

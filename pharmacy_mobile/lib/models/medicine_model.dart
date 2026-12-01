@@ -167,6 +167,9 @@ class MedicineModel {
             : (double.tryParse(json['gstRate']?.toString() ?? json['gst_rate']?.toString() ?? '5') ?? 5.0);
     final String parsedHsnCode = (json['hsnCode']?.toString() ?? json['hsn_code']?.toString() ?? '').trim();
 
+    final double normalizedGstRate =
+        (parsedGstRate == 18.0 || parsedGstRate == 28.0) ? 18.0 : 5.0;
+
     return MedicineModel(
       id: idStr,
       pharmacyId: pharmId,
@@ -190,7 +193,7 @@ class MedicineModel {
               : 10,
       barcode: primaryBarcode,
       storeBarcode: storeBarcodeCalc,
-      gstRate: parsedGstRate >= 0 ? parsedGstRate : 5.0,
+      gstRate: normalizedGstRate,
       hsnCode: parsedHsnCode.isNotEmpty ? parsedHsnCode : '30049099',
       batches: parsedBatches,
     );

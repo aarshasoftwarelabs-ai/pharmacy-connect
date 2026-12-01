@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import pool from '../config/database';
 import { AuthenticatedRequest } from '../middleware/auth';
+import { normalizeGstRate } from '../services/medicineService';
 
 export class PurchaseController {
   
@@ -166,9 +167,7 @@ export class PurchaseController {
             const autoPPrice = parseFloat(item.purchase_price) || 0;
             const autoMrp = parseFloat(item.mrp) || autoPPrice;
             const autoSelling = parseFloat(item.selling_price) || autoMrp;
-            const autoGst = item.gst_rate !== undefined && item.gst_rate !== null && !isNaN(Number(item.gst_rate))
-              ? Number(item.gst_rate)
-              : 12;
+            const autoGst = normalizeGstRate(item.gst_rate);
             const medInsert = await client.query(
               `INSERT INTO medicines (pharmacy_id, name, manufacturer, hsn_code, unit, mrp, selling_price, gst_rate, current_stock)
                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0) RETURNING id`,
@@ -261,9 +260,7 @@ export class PurchaseController {
         // Insert purchase item
         const parsedItemTotal = parseFloat(item.total_amount);
         const itemTotal = Number.isFinite(parsedItemTotal) ? parsedItemTotal : (pPrice * itemQty);
-        const itemGst = item.gst_rate !== undefined && item.gst_rate !== null && !isNaN(Number(item.gst_rate))
-          ? Number(item.gst_rate)
-          : 12;
+        const itemGst = normalizeGstRate(item.gst_rate);
         await client.query(
           `INSERT INTO purchase_items (
             purchase_invoice_id, medicine_id, batch_id, batch_number, expiry_date,

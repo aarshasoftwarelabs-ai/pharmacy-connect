@@ -1,6 +1,7 @@
 import pool from '../config/database';
 import { ApiError } from '../middleware/errorHandler';
 import { ScheduleH1Service } from './scheduleH1Service';
+import { normalizeGstRate } from './medicineService';
 
 export interface CreateBillItemDTO {
   medicineName: string;
@@ -313,7 +314,7 @@ export class BillingService {
               item.unitPrice, 
               barcodeParam || null, 
               item.hsnCode || '30049099', 
-              item.gstRate || 5
+              normalizeGstRate(item.gstRate)
             ]
           );
           medId = autoInsert.rows[0].id;
@@ -362,7 +363,7 @@ export class BillingService {
           item.unitPrice, 
           lineTotal,
           item.hsnCode || null,
-          item.gstRate || 0,
+          normalizeGstRate(item.gstRate),
           item.taxableAmount || 0,
           item.cgst || 0,
           item.sgst || 0,
