@@ -37,6 +37,9 @@ export default function Billing() {
   const [pharmacyName, setPharmacyName] = useState('DavaSetu Pharmacy');
   const [whatsAppModalBill, setWhatsAppModalBill] = useState<Bill | null>(null);
   const [manualPhone, setManualPhone] = useState('');
+  const [returnModalBill, setReturnModalBill] = useState<Bill | null>(null);
+  const [returnReason, setReturnReason] = useState('Customer Return');
+  const [returningBill, setReturningBill] = useState(false);
   const previousBillIdsRef = useRef<Set<string | number>>(new Set());
 
   const fetchBillingData = async (isBackground = false) => {
@@ -139,14 +142,24 @@ export default function Billing() {
     }
   };
 
-  const handleCancelReturnBill = async (bill: Bill) => {
-    const reason = window.prompt(`Enter reason to return/cancel bill ${bill.billNumber} (stock will be restored):`, 'Customer Return');
-    if (reason === null) return;
+  const handleCancelReturnBill = (bill: Bill) => {
+    setReturnReason('Customer Return');
+    setReturnModalBill(bill);
+  };
+
+  const handleConfirmCancelReturnBill = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!returnModalBill) return;
+    const reason = returnReason.trim() || 'Customer Return';
     try {
-      await BillingService.cancelBill(bill.id, reason);
+      setReturningBill(true);
+      await BillingService.cancelBill(returnModalBill.id, reason);
+      setReturnModalBill(null);
       await fetchBillingData(true);
     } catch (e: any) {
       alert(e.message || 'Failed to cancel/return bill');
+    } finally {
+      setReturningBill(false);
     }
   };
 
@@ -441,6 +454,54 @@ export default function Billing() {
                   className="w-full py-2 text-xs font-bold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-xl border border-emerald-200 transition-all flex items-center justify-center gap-1.5"
                 >
                   ⚡ Auto-Dispatch via WhatsApp Gateway
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Return / Cancel Bill Modal (Electron-safe, avoids window.prompt) */}
+      {returnModalBill && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-fade-in">
+          <div className="bg-white rounded-2xl p-6 shadow-xl border border-slate-100 max-w-sm w-full relative">
+            <button
+              onClick={() => setReturnModalBill(null)}
+              className="absolute top-4 right-4 text-slate-400 hover:text-slate-600"
+            >
+              <X className="w-5 h-5" />
+            </button>
+            <div className="w-12 h-12 bg-red-50 rounded-2xl flex items-center justify-center text-red-600 mb-4">
+              <AlertCircle className="w-6 h-6" />
+            </div>
+            <h3 className="text-lg font-bold text-slate-800">Return / Cancel Bill</h3>
+            <p className="text-xs text-slate-500 mt-1 mb-4">
+              Enter reason to return/cancel bill <b>{returnModalBill.billNumber}</b> (stock will be restored):
+            </p>
+            <form onSubmit={handleConfirmCancelReturnBill}>
+              <input
+                type="text"
+                autoFocus
+                placeholder="Customer Return"
+                value={returnReason}
+                onChange={(e) => setReturnReason(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:ring-2 focus:ring-red-500 focus:outline-none mb-4"
+              />
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReturnModalBill(null)}
+                  disabled={returningBill}
+                  className="flex-1 py-2 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={returningBill}
+                  className="flex-1 py-2 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-xl transition-all shadow-sm disabled:opacity-50"
+                >
+                  {returningBill ? 'Returning...' : 'Confirm Return'}
                 </button>
               </div>
             </form>

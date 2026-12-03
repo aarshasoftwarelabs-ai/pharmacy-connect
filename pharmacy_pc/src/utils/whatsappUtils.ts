@@ -82,8 +82,19 @@ export const sendWhatsAppBill = (
   targetPhone = sanitizeIndianPhoneNumber(targetPhone);
 
   if (!targetPhone || targetPhone.length < 10) {
-    const inputPhone = window.prompt ? window.prompt('Enter customer WhatsApp Mobile Number (10 digits):', '') : null;
-    if (!inputPhone) return false;
+    let inputPhone: string | null = null;
+    try {
+      const isElectron = typeof (window as any).ipcRenderer !== 'undefined';
+      if (!isElectron && typeof window.prompt === 'function') {
+        inputPhone = window.prompt('Enter customer WhatsApp Mobile Number (10 digits):', '');
+      }
+    } catch {
+      inputPhone = null;
+    }
+    if (!inputPhone) {
+      alert('Please enter customer phone number on the bill before sharing on WhatsApp.');
+      return false;
+    }
     targetPhone = sanitizeIndianPhoneNumber(inputPhone);
   }
 
