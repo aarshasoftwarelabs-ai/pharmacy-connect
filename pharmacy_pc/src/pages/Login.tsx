@@ -120,26 +120,26 @@ export default function Login() {
 
     if (!cleanPhone) {
       setFieldError('phone');
-      setError('Mobile Number is mandatory (મોબાઈલ નંબર દાખલ કરવો ફરજિયાત છે)');
+      setError('Mobile Number is required.');
       phoneInputRef.current?.focus();
       return;
     }
     if (cleanPhone.length !== 10) {
       setFieldError('phone');
-      setError('Please enter a valid 10-digit mobile number (માન્ય 10 અંકનો મોબાઈલ નંબર દાખલ કરો)');
+      setError('Please enter a valid 10-digit mobile number.');
       phoneInputRef.current?.focus();
       return;
     }
     if (!cleanEmail) {
       setFieldError('email');
-      setError('Email ID is mandatory because login OTP is sent to your Email (ઈમેઈલ ID ફરજિયાત છે — OTP ઈમેઈલ પર આવશે)');
+      setError('Email ID is required because login OTP is sent to your Email.');
       emailInputRef.current?.focus();
       return;
     }
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(cleanEmail)) {
       setFieldError('email');
-      setError('Please enter a valid Email ID to receive OTP (OTP મેળવવા માન્ય ઈમેઈલ ID દાખલ કરો)');
+      setError('Please enter a valid Email ID to receive your OTP.');
       emailInputRef.current?.focus();
       return;
     }
@@ -229,7 +229,7 @@ export default function Login() {
     if (otpVerificationStatus !== 'idle') return;
 
     if (otpCode.length < 6) {
-      setError('Please enter full 6-digit OTP (કૃપા કરીને પૂરો 6 અંકનો OTP દાખલ કરો)');
+      setError('Please enter the full 6-digit OTP.');
       return;
     }
 
@@ -515,7 +515,7 @@ export default function Login() {
                     <label htmlFor="login-phone" className="text-xs font-bold text-slate-700 flex items-center gap-1">
                       <span>Mobile Number</span>
                       <span className="text-red-500">*</span>
-                      <span className="text-[11px] font-semibold text-slate-400">(ફરજિયાત)</span>
+                      <span className="text-[11px] font-semibold text-slate-400">(Required)</span>
                     </label>
                     {isPhoneValid ? (
                       <span className="text-[11px] font-bold text-emerald-600 flex items-center gap-1">
@@ -583,7 +583,7 @@ export default function Login() {
                       }}
                       maxLength={10}
                       className="block w-full pl-3 pr-4 py-3 bg-transparent text-base font-bold text-slate-800 placeholder-slate-400 focus:outline-none"
-                      placeholder="Mobile Number (મોબાઈલ નંબર)"
+                      placeholder="Enter 10-digit Mobile Number"
                     />
                   </div>
                 </div>
@@ -594,7 +594,7 @@ export default function Login() {
                     <label htmlFor="login-email" className="text-xs font-bold text-slate-700 flex items-center gap-1 shrink-0">
                       <span>Email ID</span>
                       <span className="text-red-500">*</span>
-                      <span className="text-[11px] font-semibold text-slate-400">(ફરજિયાત)</span>
+                      <span className="text-[11px] font-semibold text-slate-400">(Required)</span>
                     </label>
                     <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ${
                       isEmailValid
@@ -602,7 +602,7 @@ export default function Login() {
                         : 'bg-blue-50 text-blue-700 border-blue-200'
                     }`}>
                       <Mail className="w-3 h-3" />
-                      <span>{isEmailValid ? 'OTP અહીં આવશે ✓' : 'OTP ઈમેઈલ પર આવશે'}</span>
+                      <span>{isEmailValid ? 'OTP will be sent here ✓' : 'OTP sent to Email'}</span>
                     </span>
                   </div>
 
@@ -629,7 +629,7 @@ export default function Login() {
                             ? 'border-emerald-300 focus:ring-pharmacy-500'
                             : 'border-slate-200 focus:ring-pharmacy-500'
                       }`}
-                      placeholder="Email Address (ઈમેઈલ દાખલ કરો)"
+                      placeholder="Enter Email Address"
                     />
                     {isEmailValid && (
                       <div className="absolute inset-y-0 right-0 pr-3.5 flex items-center pointer-events-none">
@@ -663,7 +663,7 @@ export default function Login() {
                   <div className="mt-2 px-3 py-2 rounded-xl bg-blue-50/80 border border-blue-200/80 text-[11.5px] text-blue-900 flex items-start gap-2 text-left leading-snug">
                     <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
                     <span>
-                      <strong>OTP Notice:</strong> 6-digit login OTP will be sent to this <strong>Email ID</strong> (SMS પર નહીં, આ ઈમેઈલ પર OTP આવશે — સાચો ઈમેઈલ ફરજિયાત નાખો).
+                      <strong>OTP Notice:</strong> A 6-digit login OTP will be sent to this <strong>Email ID</strong> (not via SMS) — please enter a valid Email address.
                     </span>
                   </div>
                 </div>
@@ -701,7 +701,7 @@ export default function Login() {
                         className="w-full flex items-center justify-center gap-1.5 py-2 px-3 text-xs font-medium text-slate-500 hover:text-slate-800 bg-slate-50 hover:bg-slate-100 rounded-lg transition-colors border border-slate-200/70"
                       >
                         <Clipboard className="w-3.5 h-3.5 text-slate-400" />
-                        <span>ઈમેઈલમાંથી કોપી કરેલ OTP પેસ્ટ કરો (Paste from Clipboard / Ctrl+V)</span>
+                        <span>Paste OTP copied from Email (Paste / Ctrl+V)</span>
                       </button>
                     </div>
 

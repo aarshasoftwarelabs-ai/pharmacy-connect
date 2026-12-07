@@ -269,14 +269,11 @@ export default function DashboardLayout() {
 
                 <div className="space-y-3 mb-8 text-left bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm">
                   <p className="text-sm text-slate-800 leading-relaxed font-semibold">
-                    તમારું એકાઉન્ટ <span className="text-amber-700 font-bold">₹1,499/- વાળા Mobile-Only પ્લાન</span> પર છે, જે ખાસ એવા કેમિસ્ટ ભાઈઓ માટે છે જેઓ ફક્ત સ્માર્ટફોન વાપરે છે અને તેમની પાસે PC/લેપટોપ નથી.
+                    Your account is on the <span className="text-amber-700 font-bold">₹1,499/yr Mobile-Only Plan</span>, designed for chemists using only the Android mobile app without a PC or laptop.
                   </p>
                   <div className="p-3 bg-amber-50 rounded-xl border border-amber-200 text-xs text-amber-900 leading-relaxed">
-                    💡 PC / Laptop પર ડેસ્કટોપ સોફ્ટવેર અને થર્મલ પ્રિન્ટિંગ વાપરવા માટે, કૃપા કરીને નીચે બટન દબાવીને PC Pro અથવા Yearly પ્લાનમાં અપગ્રેડ કરો.
+                    💡 To use the Windows PC / Laptop desktop software and direct thermal printing, please upgrade to a PC Pro or Yearly plan using the button below.
                   </div>
-                  <p className="text-xs text-slate-500 leading-relaxed">
-                    This account is licensed under the <strong>Mobile-Only Pass (₹1,499/yr)</strong>. PC / Laptop desktop software access is not included. To use DavaSetu on your PC, please upgrade to our PC plan.
-                  </p>
                 </div>
 
                 <div className="flex flex-col sm:flex-row gap-3 w-full justify-center">
@@ -285,7 +282,7 @@ export default function DashboardLayout() {
                     className="bg-pharmacy-600 text-white px-7 py-3.5 rounded-xl font-bold shadow-lg shadow-pharmacy-500/30 hover:bg-pharmacy-700 transition-all flex items-center justify-center"
                   >
                     <Sparkles className="w-5 h-5 mr-2" />
-                    Upgrade for PC Access (પ્લાન અપગ્રેડ કરો)
+                    Upgrade for PC Access
                   </button>
                 </div>
               </div>

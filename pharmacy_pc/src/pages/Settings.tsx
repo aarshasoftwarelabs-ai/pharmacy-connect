@@ -627,7 +627,7 @@ export default function Settings() {
                         <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-amber-200 text-amber-900 border border-amber-300">📱 Mobile Phone Only</span>
                       </div>
                       <p className="text-xs sm:text-sm text-amber-800 mt-1 leading-relaxed">
-                        આ એકાઉન્ટ ₹1,499 વાળા Mobile-Only પ્લાન પર છે જે ખાસ મોબાઈલ વાપરતા કેમિસ્ટ માટે છે (PC/લેપટોપ વગરના સ્ટોર માટે). PC અને Laptop પર ડેસ્કટોપ સોફ્ટવેર અને પ્રિન્ટિંગ ચલાવવા માટે નીચે આપેલા પ્લાનમાંથી PC પ્લાન પસંદ કરો.
+                        This account is on the ₹1,499 Mobile-Only plan designed for mobile-first stores without a PC or laptop. To run the desktop software and direct thermal printing on PC or Laptop, please choose a PC plan below.
                       </p>
                     </div>
                   </div>

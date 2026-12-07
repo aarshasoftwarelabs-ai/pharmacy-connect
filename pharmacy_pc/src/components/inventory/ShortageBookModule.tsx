@@ -114,7 +114,7 @@ export default function ShortageBookModule({
     const distObj = distributors.find(d => String(d.id) === selectedDistributor);
     const distName = distObj ? distObj.name : 'Medical Distributor';
 
-    let msg = `📋 *PHARMACY PURCHASE ORDER (SHORTAGE / કમી-બુક)*\n`;
+    let msg = `📋 *PHARMACY PURCHASE ORDER (SHORTAGE BOOK)*\n`;
     msg += `🏥 *Store:* ${pharmacyName}\n`;
     msg += `🏢 *Distributor:* ${distName}\n`;
     msg += `📅 *Date:* ${dateStr}\n`;
@@ -188,7 +188,7 @@ export default function ShortageBookModule({
           </style>
         </head>
         <body>
-          <h2>${pharmacyName} - PURCHASE ORDER (કમી-બુક)</h2>
+          <h2>${pharmacyName} - PURCHASE ORDER (SHORTAGE BOOK)</h2>
           <p><strong>To:</strong> ${distName} | <strong>Date:</strong> ${dateStr}</p>
           <table>
             <thead>

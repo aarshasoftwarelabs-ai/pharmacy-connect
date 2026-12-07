@@ -416,13 +416,13 @@ export default function CaTaxFilingTab({ dateRange }: CaTaxFilingTabProps) {
 
             <div className="space-y-2">
               <span className="px-3.5 py-1 rounded-full text-xs font-black uppercase tracking-wider bg-amber-100 text-amber-800 border border-amber-300">
-                GST Number Required • જીએસટી નંબર ફરજિયાત છે
+                GST Number Required
               </span>
               <h2 className="text-2xl md:text-3xl font-black text-slate-900 tracking-tight pt-2">
-                GSTIN Required to Generate CA & Tax Filing Reports
+                GSTIN Required to Generate CA &amp; Tax Filing Reports
               </h2>
               <p className="text-sm text-slate-600 font-medium leading-relaxed">
-                તમારા ફાર્મસી પ્રોફાઇલમાં હજી સુધી જીએસટી નંબર (GSTIN) દાખલ કરેલ નથી. સરકારી નિયમો અનુસાર <strong className="text-slate-900 font-bold">GSTR-1</strong> (વેચાણ રીટર્ન), <strong className="text-slate-900 font-bold">GSTR-2</strong> (ખરીદી અને ITC ક્રેડિટ), અને <strong className="text-slate-900 font-bold">GSTR-3B</strong> રીપોર્ટ જનરેટ કરવા માટે માન્ય GSTIN હોવો ફરજિયાત છે.
+                Your pharmacy profile does not have a GST number (GSTIN) entered yet. Under government GST regulations, a valid GSTIN is required to generate <strong className="text-slate-900 font-bold">GSTR-1</strong> (Sales Return), <strong className="text-slate-900 font-bold">GSTR-2</strong> (Purchases &amp; ITC Credit), and <strong className="text-slate-900 font-bold">GSTR-3B</strong> reports.
               </p>
             </div>
 

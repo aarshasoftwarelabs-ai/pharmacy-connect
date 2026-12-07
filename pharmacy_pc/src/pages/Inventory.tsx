@@ -436,7 +436,7 @@ export default function Inventory() {
           }`}
         >
           <BookOpen className="w-4 h-4 mr-2 text-amber-500" />
-          Shortage Book (કમી-બુક)
+          Shortage Book
           {lowStockCount > 0 && (
             <span className="ml-2 px-1.5 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-100 text-amber-800">
               {lowStockCount}
@@ -499,7 +499,7 @@ export default function Inventory() {
         <div 
           onClick={() => setActiveInventoryTab('SHORTAGE_BOOK')}
           className="bg-white p-6 rounded-[2rem] shadow-sm border border-slate-200 flex flex-col justify-between hover:shadow-md hover:border-red-200 transition-all cursor-pointer group relative overflow-hidden"
-          title="Click to open Shortage Book (કમી-બુક)"
+          title="Click to open Shortage Book"
         >
           <div className="absolute top-0 right-0 w-24 h-24 bg-red-50 rounded-bl-[2rem] -mr-8 -mt-8 transition-transform group-hover:scale-110 pointer-events-none"></div>
           <div className="p-3 bg-red-50 text-red-600 rounded-2xl group-hover:scale-110 transition-transform self-start relative z-10 shadow-sm border border-red-100">
