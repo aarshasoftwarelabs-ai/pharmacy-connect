@@ -1,5 +1,5 @@
-import { useState, useEffect } from 'react';
-import { LogIn, ArrowRight, Shield, CheckCircle, TrendingUp, Activity, HeartPulse, Pill, ArrowLeft, Store, User, Users, Phone, KeyRound, Mail, Sparkles, Clipboard } from 'lucide-react';
+import { useState, useEffect, useRef } from 'react';
+import { LogIn, ArrowRight, Shield, CheckCircle, TrendingUp, Activity, HeartPulse, Pill, ArrowLeft, Store, User, Users, Phone, KeyRound, Mail, Sparkles, Clipboard, Info } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import OtpVerificationAnimation from '../components/auth/OtpVerificationAnimation';
 import { useAuth } from '../components/auth/AuthContext';
@@ -50,6 +50,15 @@ export default function Login() {
   const businessType = 'RETAIL';
   const [hasExistingProfileData, setHasExistingProfileData] = useState(false);
   const [staffPin, setStaffPin] = useState('');
+  const [fieldError, setFieldError] = useState<'phone' | 'email' | null>(null);
+
+  const phoneInputRef = useRef<HTMLInputElement>(null);
+  const emailInputRef = useRef<HTMLInputElement>(null);
+
+  const cleanPhoneDigits = phone.trim().replace(/\D/g, '');
+  const cleanEmailTrimmed = email.trim();
+  const isPhoneValid = cleanPhoneDigits.length === 10;
+  const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmailTrimmed);
 
   useEffect(() => {
     let interval: any;
@@ -78,6 +87,7 @@ export default function Login() {
   const transitionToStep = (newStep: 1 | 2 | 3 | 4 | 5) => {
     setStep(newStep);
     setError('');
+    setFieldError(null);
     setIsAnimating(false);
   };
 
@@ -101,29 +111,41 @@ export default function Login() {
     }, 250);
   };
 
-  const handleCheckMobile = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleCheckMobile = async (e?: React.SyntheticEvent) => {
+    if (e && typeof e.preventDefault === 'function') {
+      e.preventDefault();
+    }
     const cleanPhone = phone.trim().replace(/\D/g, '');
-    const cleanEmail = email.trim();
+    const cleanEmail = email.trim().toLowerCase();
 
     if (!cleanPhone) {
-      setError('Please enter your mobile number (કૃપા કરીને તમારો મોબાઈલ નંબર દાખલ કરો)');
+      setFieldError('phone');
+      setError('Mobile Number is mandatory (મોબાઈલ નંબર દાખલ કરવો ફરજિયાત છે)');
+      phoneInputRef.current?.focus();
       return;
     }
-    if (cleanPhone.length < 10) {
-      setError('Please enter a valid 10-digit mobile number (કૃપા કરીને માન્ય 10 અંકનો મોબાઈલ નંબર દાખલ કરો)');
+    if (cleanPhone.length !== 10) {
+      setFieldError('phone');
+      setError('Please enter a valid 10-digit mobile number (માન્ય 10 અંકનો મોબાઈલ નંબર દાખલ કરો)');
+      phoneInputRef.current?.focus();
       return;
     }
     if (!cleanEmail) {
-      setError('Please enter your email address (કૃપા કરીને તમારું ઈમેઈલ એડ્રેસ દાખલ કરો)');
+      setFieldError('email');
+      setError('Email ID is mandatory because login OTP is sent to your Email (ઈમેઈલ ID ફરજિયાત છે — OTP ઈમેઈલ પર આવશે)');
+      emailInputRef.current?.focus();
       return;
     }
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(cleanEmail)) {
-      setError('Please enter a valid email address (કૃપા કરીને માન્ય ઈમેઈલ એડ્રેસ દાખલ કરો)');
+      setFieldError('email');
+      setError('Please enter a valid Email ID to receive OTP (OTP મેળવવા માન્ય ઈમેઈલ ID દાખલ કરો)');
+      emailInputRef.current?.focus();
       return;
     }
 
+    setFieldError(null);
+    setEmail(cleanEmail);
     setLoading(true);
     setError('');
     
@@ -168,6 +190,18 @@ export default function Login() {
 
   const handleStaffLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    const cleanPhone = phone.trim().replace(/\D/g, '');
+    const cleanPin = staffPin.trim();
+
+    if (cleanPhone.length !== 10) {
+      setError('Please enter valid 10-digit pharmacy mobile number');
+      return;
+    }
+    if (cleanPin.length !== 4) {
+      setError('Please enter your 4-digit staff PIN');
+      return;
+    }
+
     setLoading(true);
     setError('');
 
@@ -175,7 +209,7 @@ export default function Login() {
       const response = await fetch(`${API_BASE}/auth/staff-login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone, pin: staffPin, businessType })
+        body: JSON.stringify({ phone: cleanPhone, pin: cleanPin, businessType })
       });
       const data = await response.json();
 
@@ -381,6 +415,8 @@ export default function Login() {
                     onClick={() => {
                       setAuthMode('login');
                       setSearchParams({ mode: 'login' });
+                      setError('');
+                      setFieldError(null);
                     }}
                     className={`flex-1 py-2 text-xs sm:text-sm font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 ${
                       authMode === 'login'
@@ -396,6 +432,8 @@ export default function Login() {
                     onClick={() => {
                       setAuthMode('signup');
                       setSearchParams({ mode: 'signup' });
+                      setError('');
+                      setFieldError(null);
                     }}
                     className={`flex-1 py-2 text-xs sm:text-sm font-bold rounded-xl transition-all flex items-center justify-center gap-1.5 ${
                       authMode === 'signup'
@@ -429,7 +467,10 @@ export default function Login() {
             {step === 3 && (
               <>
                 <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Verify Email OTP</h2>
-                <p className="mt-2 text-slate-500 font-medium text-sm">OTP sent to {email || 'your email'}</p>
+                <p className="mt-2 text-slate-500 font-medium text-sm">
+                  6-digit OTP sent to <span className="font-bold text-pharmacy-700">{email || 'your email'}</span>
+                </p>
+                <p className="mt-1 text-xs text-slate-400">Check Inbox or Spam folder in your Email</p>
               </>
             )}
             {step === 4 && (
@@ -466,82 +507,180 @@ export default function Login() {
 
             {/* STEP 1: MOBILE & EMAIL */}
             {step === 1 && (
-              <form noValidate className="space-y-4" onSubmit={handleCheckMobile}>
+              <form noValidate className="space-y-3.5" onSubmit={handleCheckMobile}>
 
-                <div className="flex rounded-xl shadow-sm border border-slate-200 bg-white focus-within:ring-2 focus-within:ring-pharmacy-500 focus-within:border-transparent transition-all relative">
-                  
-                  {/* Modern Custom Dropdown */}
-                  <div className="relative flex items-center border-r border-slate-200 bg-slate-50 rounded-l-xl">
-                    <button 
-                      type="button"
-                      onClick={() => setShowCountryDropdown(!showCountryDropdown)}
-                      className="flex items-center h-full pl-3 pr-2 focus:outline-none hover:bg-slate-100 transition-colors rounded-l-xl"
-                    >
-                      <img src={countries.find(c => c.code === countryCode)?.flagUrl || 'https://flagcdn.com/in.svg'} alt="flag" className="w-6 h-4 object-cover mr-2 border border-slate-200 shadow-sm rounded-[2px]" />
-                      <span className="text-slate-700 font-semibold text-sm tracking-wide mr-1">{countryCode}</span>
-                      <svg className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${showCountryDropdown ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7"></path></svg>
-                    </button>
-
-                    {showCountryDropdown && (
-                      <>
-                        <div className="fixed inset-0 z-10" onClick={() => setShowCountryDropdown(false)}></div>
-                        <div className="absolute top-full left-0 mt-2 w-40 bg-white border border-slate-100 rounded-xl shadow-xl z-20 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200">
-                          <div className="py-1">
-                            {countries.map((country) => (
-                              <button
-                                key={country.code}
-                                type="button"
-                                onClick={() => {
-                                  setCountryCode(country.code);
-                                  setShowCountryDropdown(false);
-                                }}
-                                className={`w-full text-left px-4 py-2.5 text-sm flex items-center space-x-3 hover:bg-pharmacy-50 transition-colors ${countryCode === country.code ? 'bg-pharmacy-50 text-pharmacy-700 font-bold' : 'text-slate-600 font-medium'}`}
-                              >
-                                <img src={country.flagUrl} alt={country.label} className="w-6 h-4 object-cover border border-slate-200 shadow-sm rounded-[2px]" />
-                                <span>{country.code} <span className="text-slate-400 text-xs ml-1">({country.label})</span></span>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </>
+                {/* Mandatory Mobile Number Field */}
+                <div>
+                  <div className="flex items-center justify-between mb-1.5 px-0.5">
+                    <label htmlFor="login-phone" className="text-xs font-bold text-slate-700 flex items-center gap-1">
+                      <span>Mobile Number</span>
+                      <span className="text-red-500">*</span>
+                      <span className="text-[11px] font-semibold text-slate-400">(ફરજિયાત)</span>
+                    </label>
+                    {isPhoneValid ? (
+                      <span className="text-[11px] font-bold text-emerald-600 flex items-center gap-1">
+                        <CheckCircle className="w-3.5 h-3.5" /> 10-digit valid
+                      </span>
+                    ) : (
+                      <span className="text-[11px] font-semibold text-slate-400">10 digits required</span>
                     )}
                   </div>
 
-                  <input 
-                    type="tel" 
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
-                    maxLength={10}
-                    className="block w-full pl-3 pr-4 py-3.5 bg-transparent text-lg font-bold text-slate-800 placeholder-slate-400 focus:outline-none" 
-                    placeholder="Mobile Number (મોબાઈલ નંબર)" 
-                  />
-                </div>
-                
-                <div className="relative">
-                  <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
-                    <User className="h-5 w-5 text-slate-400" />
+                  <div className={`flex rounded-xl shadow-sm border bg-white focus-within:ring-2 focus-within:border-transparent transition-all relative ${
+                    fieldError === 'phone'
+                      ? 'border-red-400 ring-2 ring-red-100 focus-within:ring-red-400'
+                      : isPhoneValid
+                        ? 'border-emerald-300 focus-within:ring-pharmacy-500'
+                        : 'border-slate-200 focus-within:ring-pharmacy-500'
+                  }`}>
+                    {/* Modern Custom Dropdown */}
+                    <div className="relative flex items-center border-r border-slate-200 bg-slate-50 rounded-l-xl">
+                      <button
+                        type="button"
+                        onClick={() => setShowCountryDropdown(!showCountryDropdown)}
+                        className="flex items-center h-full pl-3 pr-2 focus:outline-none hover:bg-slate-100 transition-colors rounded-l-xl"
+                      >
+                        <img src={countries.find(c => c.code === countryCode)?.flagUrl || 'https://flagcdn.com/in.svg'} alt="flag" className="w-6 h-4 object-cover mr-2 border border-slate-200 shadow-sm rounded-[2px]" />
+                        <span className="text-slate-700 font-semibold text-sm tracking-wide mr-1">{countryCode}</span>
+                        <svg className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${showCountryDropdown ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 9l-7 7-7-7"></path></svg>
+                      </button>
+
+                      {showCountryDropdown && (
+                        <>
+                          <div className="fixed inset-0 z-10" onClick={() => setShowCountryDropdown(false)}></div>
+                          <div className="absolute top-full left-0 mt-2 w-40 bg-white border border-slate-100 rounded-xl shadow-xl z-20 overflow-hidden animate-in fade-in slide-in-from-top-2 duration-200">
+                            <div className="py-1">
+                              {countries.map((country) => (
+                                <button
+                                  key={country.code}
+                                  type="button"
+                                  onClick={() => {
+                                    setCountryCode(country.code);
+                                    setShowCountryDropdown(false);
+                                  }}
+                                  className={`w-full text-left px-4 py-2.5 text-sm flex items-center space-x-3 hover:bg-pharmacy-50 transition-colors ${countryCode === country.code ? 'bg-pharmacy-50 text-pharmacy-700 font-bold' : 'text-slate-600 font-medium'}`}
+                                >
+                                  <img src={country.flagUrl} alt={country.label} className="w-6 h-4 object-cover border border-slate-200 shadow-sm rounded-[2px]" />
+                                  <span>{country.code} <span className="text-slate-400 text-xs ml-1">({country.label})</span></span>
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+                        </>
+                      )}
+                    </div>
+
+                    <input
+                      id="login-phone"
+                      ref={phoneInputRef}
+                      type="tel"
+                      required
+                      value={phone}
+                      onChange={(e) => {
+                        setPhone(e.target.value.replace(/\D/g, ''));
+                        if (fieldError === 'phone') setFieldError(null);
+                        if (error) setError('');
+                      }}
+                      maxLength={10}
+                      className="block w-full pl-3 pr-4 py-3 bg-transparent text-base font-bold text-slate-800 placeholder-slate-400 focus:outline-none"
+                      placeholder="Mobile Number (મોબાઈલ નંબર)"
+                    />
                   </div>
-                  <input 
-                    type="email" 
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="block w-full pl-12 pr-4 py-3.5 bg-white border border-slate-200 rounded-xl text-lg font-medium placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-pharmacy-500 focus:border-transparent transition-all shadow-sm" 
-                    placeholder="Email Address (ઈમેઈલ દાખલ કરો)" 
-                  />
                 </div>
+
+                {/* Mandatory Email Field with Clear OTP Notice */}
+                <div>
+                  <div className="flex items-center justify-between mb-1.5 px-0.5 gap-2">
+                    <label htmlFor="login-email" className="text-xs font-bold text-slate-700 flex items-center gap-1 shrink-0">
+                      <span>Email ID</span>
+                      <span className="text-red-500">*</span>
+                      <span className="text-[11px] font-semibold text-slate-400">(ફરજિયાત)</span>
+                    </label>
+                    <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                      isEmailValid
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : 'bg-blue-50 text-blue-700 border-blue-200'
+                    }`}>
+                      <Mail className="w-3 h-3" />
+                      <span>{isEmailValid ? 'OTP અહીં આવશે ✓' : 'OTP ઈમેઈલ પર આવશે'}</span>
+                    </span>
+                  </div>
+
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+                      <Mail className={`h-5 w-5 ${fieldError === 'email' ? 'text-red-400' : isEmailValid ? 'text-emerald-600' : 'text-slate-400'}`} />
+                    </div>
+                    <input
+                      id="login-email"
+                      ref={emailInputRef}
+                      type="email"
+                      required
+                      autoComplete="email"
+                      value={email}
+                      onChange={(e) => {
+                        setEmail(e.target.value.replace(/\s+/g, ''));
+                        if (fieldError === 'email') setFieldError(null);
+                        if (error) setError('');
+                      }}
+                      className={`block w-full pl-11 pr-10 py-3 bg-white border rounded-xl text-base font-medium placeholder-slate-400 focus:outline-none focus:ring-2 focus:border-transparent transition-all shadow-sm ${
+                        fieldError === 'email'
+                          ? 'border-red-400 ring-2 ring-red-100 focus:ring-red-400'
+                          : isEmailValid
+                            ? 'border-emerald-300 focus:ring-pharmacy-500'
+                            : 'border-slate-200 focus:ring-pharmacy-500'
+                      }`}
+                      placeholder="Email Address (ઈમેઈલ દાખલ કરો)"
+                    />
+                    {isEmailValid && (
+                      <div className="absolute inset-y-0 right-0 pr-3.5 flex items-center pointer-events-none">
+                        <CheckCircle className="h-4 w-4 text-emerald-600" />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Smart quick-domain suggestions when user hasn't typed @ yet */}
+                  {email.trim().length > 0 && !email.includes('@') && (
+                    <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                      <span className="text-[11px] font-semibold text-slate-400">Quick fill:</span>
+                      {['@gmail.com', '@yahoo.com', '@outlook.com'].map((domain) => (
+                        <button
+                          key={domain}
+                          type="button"
+                          onClick={() => {
+                            setEmail(`${email.trim()}${domain}`);
+                            if (fieldError === 'email') setFieldError(null);
+                            if (error) setError('');
+                          }}
+                          className="px-2 py-0.5 text-[11px] font-bold rounded-md bg-slate-100 hover:bg-emerald-50 text-slate-600 hover:text-emerald-700 border border-slate-200 hover:border-emerald-300 transition-colors"
+                        >
+                          {domain}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+
+                  {/* Clear Email OTP Info Strip */}
+                  <div className="mt-2 px-3 py-2 rounded-xl bg-blue-50/80 border border-blue-200/80 text-[11.5px] text-blue-900 flex items-start gap-2 text-left leading-snug">
+                    <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                    <span>
+                      <strong>OTP Notice:</strong> 6-digit login OTP will be sent to this <strong>Email ID</strong> (SMS પર નહીં, આ ઈમેઈલ પર OTP આવશે — સાચો ઈમેઈલ ફરજિયાત નાખો).
+                    </span>
+                  </div>
+                </div>
+
                 <button
                   type="submit"
                   disabled={loading}
                   className="group w-full flex justify-center items-center py-3.5 px-4 rounded-xl shadow-lg shadow-pharmacy-500/30 text-base font-bold text-white bg-pharmacy-600 hover:bg-pharmacy-700 focus:outline-none transition-all transform hover:-translate-y-0.5 disabled:opacity-70"
                 >
-                  {loading 
-                    ? 'Checking...' 
-                    : authMode === 'signup' 
-                      ? 'Continue to Free Trial' 
-                      : 'Continue to POS Login'}
+                  {loading
+                    ? 'Sending OTP to Email...'
+                    : authMode === 'signup'
+                      ? 'Get Email OTP (15-Day Free Trial)'
+                      : 'Get OTP on Email & Login'}
                   <ArrowRight className="ml-2 w-5 h-5 group-hover:translate-x-1 transition-transform" />
                 </button>
-                <div className="pt-2">
+                <div className="pt-1">
                   <button type="button" onClick={() => transitionToStep(5)} className="w-full py-3 text-sm font-bold text-slate-500 hover:text-slate-800 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors">
                     Login as Staff Member
                   </button>
@@ -625,8 +764,8 @@ export default function Login() {
                         {timer > 0 ? (
                           `Resend OTP in ${timer}s`
                         ) : (
-                          <button type="button" onClick={handleCheckMobile} className="text-pharmacy-600 font-bold hover:underline">
-                            Resend OTP Now
+                          <button type="button" disabled={loading} onClick={handleCheckMobile} className="text-pharmacy-600 font-bold hover:underline disabled:opacity-50">
+                            {loading ? 'Sending...' : 'Resend OTP Now'}
                           </button>
                         )}
                       </div>
