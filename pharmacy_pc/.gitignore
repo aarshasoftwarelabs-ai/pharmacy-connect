@@ -8,4 +8,4 @@ handle64.exe
 *.tsbuildinfo
 .env
 build-release/
-release-latest/
+release-*/
