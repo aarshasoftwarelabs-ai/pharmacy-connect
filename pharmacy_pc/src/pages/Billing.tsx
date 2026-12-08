@@ -40,6 +40,7 @@ export default function Billing() {
   const [returnModalBill, setReturnModalBill] = useState<Bill | null>(null);
   const [returnReason, setReturnReason] = useState('Customer Return');
   const [returningBill, setReturningBill] = useState(false);
+  const [returnError, setReturnError] = useState<string | null>(null);
   const previousBillIdsRef = useRef<Set<string | number>>(new Set());
 
   const fetchBillingData = async (isBackground = false) => {
@@ -144,6 +145,7 @@ export default function Billing() {
 
   const handleCancelReturnBill = (bill: Bill) => {
     setReturnReason('Customer Return');
+    setReturnError(null);
     setReturnModalBill(bill);
   };
 
@@ -153,11 +155,12 @@ export default function Billing() {
     const reason = returnReason.trim() || 'Customer Return';
     try {
       setReturningBill(true);
+      setReturnError(null);
       await BillingService.cancelBill(returnModalBill.id, reason);
       setReturnModalBill(null);
       await fetchBillingData(true);
     } catch (e: any) {
-      alert(e.message || 'Failed to cancel/return bill');
+      setReturnError(e.message || 'Failed to cancel/return bill');
     } finally {
       setReturningBill(false);
     }
@@ -479,6 +482,11 @@ export default function Billing() {
               Enter reason to return/cancel bill <b>{returnModalBill.billNumber}</b> (stock will be restored):
             </p>
             <form onSubmit={handleConfirmCancelReturnBill}>
+              {returnError && (
+                <div className="mb-3 p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
+                  {returnError}
+                </div>
+              )}
               <input
                 type="text"
                 autoFocus

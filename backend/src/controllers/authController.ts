@@ -51,7 +51,7 @@ async function saveOtpRecord(phone: string, email: string, otp: string): Promise
     await ensureOtpTable();
     await pool.query(
       `INSERT INTO auth_otps (phone, email, otp_code, attempts, expires_at, created_at)
-       VALUES ($1, $2, $3, 0, NOW() + ($4 || ' seconds')::interval, CURRENT_TIMESTAMP)
+       VALUES ($1, $2, $3, 0, NOW() + ($4::text || ' seconds')::interval, CURRENT_TIMESTAMP)
        ON CONFLICT (phone) DO UPDATE
        SET email = EXCLUDED.email,
            otp_code = EXCLUDED.otp_code,
@@ -82,7 +82,7 @@ async function markSignupPhoneVerified(phone: string, email: string): Promise<vo
     await ensureOtpTable();
     await pool.query(
       `INSERT INTO auth_otps (phone, email, otp_code, attempts, expires_at, created_at)
-       VALUES ($1, $2, '__VERIFIED__', 0, NOW() + ($3 || ' seconds')::interval, CURRENT_TIMESTAMP)
+       VALUES ($1, $2, '__VERIFIED__', 0, NOW() + ($3::text || ' seconds')::interval, CURRENT_TIMESTAMP)
        ON CONFLICT (phone) DO UPDATE
        SET email = COALESCE(NULLIF(EXCLUDED.email, ''), auth_otps.email),
            otp_code = '__VERIFIED__',

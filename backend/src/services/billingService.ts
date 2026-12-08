@@ -287,7 +287,7 @@ export class BillingService {
            FROM medicines 
            WHERE pharmacy_id = $1 AND (
              (id::text = $2) OR
-             ($3 <> '' AND barcode = $3) OR
+             ($3::text <> '' AND barcode = $3::text) OR
              (LOWER(TRIM(name)) = LOWER(TRIM($4))) OR
              (LOWER(TRIM(name)) = LOWER(TRIM($5)))
            ) 
@@ -736,7 +736,7 @@ export class BillingService {
         `UPDATE bills
          SET payment_status = 'CANCELLED',
              total_profit = 0,
-             delivery_notes = CASE WHEN $2 IS NOT NULL AND $2 <> '' THEN $2 ELSE delivery_notes END
+             delivery_notes = COALESCE(NULLIF($2::text, ''), delivery_notes)
          WHERE id = $1`,
         [billId, reason ? `Return/Cancel: ${reason}` : null]
       );
