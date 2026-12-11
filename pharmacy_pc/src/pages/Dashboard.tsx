@@ -17,6 +17,7 @@ import { getPharmacyId } from '../config/development';
 import { Medicine } from '../types/medicine';
 import { Bill } from '../types/billing';
 import SalesOverviewChart from '../components/dashboard/SalesOverviewChart';
+import VisitsPerWeekChart from '../components/dashboard/VisitsPerWeekChart';
 import { useAuth } from '../components/auth/AuthContext';
 
 const itemVariants: Variants = {
@@ -399,7 +400,7 @@ export default function Dashboard() {
         {/* ROW 2: SALES ANALYTICS (8 cols) & RECENT INVOICES (4 cols) */}
         
         {/* SALES OVERVIEW CHART */}
-        <SalesOverviewChart bills={bills} className="col-span-1 lg:col-span-8" />
+        <VisitsPerWeekChart bills={bills} className="col-span-1 lg:col-span-8" />
 
         {/* RECENT INVOICES (Live POS Transaction Feed) */}
         <motion.div 
@@ -574,7 +575,7 @@ export default function Dashboard() {
                 </div>
                 <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/70 flex items-center justify-between">
                   <div>
-                    <span className="text-[10px] font-bold text-slate-600 uppercase">Low Threshold</span>
+                    <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider">Low Threshold</span>
                     <h5 className="text-lg font-black text-slate-900">{lowStockMedicines.length} Items</h5>
                   </div>
                   <Package className="w-5 h-5 text-slate-400" />
