@@ -17,6 +17,7 @@ import { getPharmacyId } from '../config/development';
 import { Medicine } from '../types/medicine';
 import { Bill } from '../types/billing';
 import SalesOverviewChart from '../components/dashboard/SalesOverviewChart';
+import VisitsPerWeekChart from '../components/dashboard/VisitsPerWeekChart';
 import { useAuth } from '../components/auth/AuthContext';
 
 const itemVariants: Variants = {
@@ -398,7 +399,7 @@ export default function Dashboard() {
 
         {/* ROW 2: SALES ANALYTICS (8 cols) & RECENT INVOICES (4 cols) */}
         
-        <SalesOverviewChart bills={bills} className="col-span-1 lg:col-span-8" />
+        <VisitsPerWeekChart bills={bills} className="col-span-1 lg:col-span-8" />
 
         {/* RECENT INVOICES (Live POS Transaction Feed) */}
         <motion.div 
