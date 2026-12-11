@@ -28,7 +28,7 @@ export default function VisitsPerWeekChart({ bills, className = '' }: VisitsPerW
       }).length;
 
       return {
-        label: `W${index + 1}`,
+        label: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][index % 7],
         visits,
         dateRange: `${weekStart.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} – ${weekEnd.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`,
         isLatest: index === 11,
