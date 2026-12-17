@@ -363,21 +363,36 @@ STRICT ANTI-HALLUCINATION RULES:
 
       let result;
       let lastError;
-      const fallbackModels = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest'];
-      
-      for (const modelName of fallbackModels) {
+      const PER_MODEL_TIMEOUT_MS = 15000;
+      const modelCandidates: Array<{ name: string; disableThinking: boolean }> = [
+        { name: 'gemini-3-flash-preview', disableThinking: true },
+        { name: 'gemini-3.5-flash-lite', disableThinking: false },
+        { name: 'gemini-flash-lite-latest', disableThinking: false },
+        { name: 'gemini-flash-latest', disableThinking: true },
+      ];
+
+      for (const candidate of modelCandidates) {
         try {
+          const generationConfig: any = {
+            temperature: 0,
+            responseMimeType: 'application/json',
+          };
+          if (candidate.disableThinking) {
+            generationConfig.thinkingConfig = { thinkingBudget: 0 };
+          }
           const aiModel = genAI.getGenerativeModel({
-            model: modelName,
-            generationConfig: {
-              temperature: 0,
-              responseMimeType: 'application/json',
-            },
+            model: candidate.name,
+            generationConfig,
           });
-          result = await aiModel.generateContent([prompt, ...imageParts]);
+          result = await Promise.race([
+            aiModel.generateContent([prompt, ...imageParts]),
+            new Promise<never>((_, reject) =>
+              setTimeout(() => reject(new Error(`Model ${candidate.name} timed out after ${PER_MODEL_TIMEOUT_MS}ms`)), PER_MODEL_TIMEOUT_MS)
+            ),
+          ]);
           break; // Success! Exit the loop
         } catch (err: any) {
-          console.log(`Model ${modelName} failed:`, err.message);
+          console.log(`Model ${candidate.name} failed:`, err.message);
           lastError = err;
           // Continue to next model in the list
         }
