@@ -168,7 +168,9 @@ class MedicineModel {
     final String parsedHsnCode = (json['hsnCode']?.toString() ?? json['hsn_code']?.toString() ?? '').trim();
 
     final double normalizedGstRate =
-        (parsedGstRate == 12.0 || parsedGstRate == 18.0 || parsedGstRate == 28.0) ? 12.0 : 5.0;
+        (parsedGstRate == 18.0 || parsedGstRate == 28.0)
+            ? 18.0
+            : (parsedGstRate == 12.0 ? 12.0 : 5.0);
 
     return MedicineModel(
       id: idStr,

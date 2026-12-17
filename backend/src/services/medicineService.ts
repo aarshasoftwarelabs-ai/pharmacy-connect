@@ -4,7 +4,7 @@ import { liveScanService } from './liveScanService';
 import { getIo } from '../socket';
 
 const ALLOWED_CATEGORIES = ['Tablets', 'Capsules', 'Syrups', 'Injections', 'Ointments', 'Drops', 'Inhalers', 'Others'] as const;
-const ALLOWED_GST_RATES = [5, 12] as const;
+const ALLOWED_GST_RATES = [5, 12, 18] as const;
 const GEMINI_FLASH_MODELS = [
   'gemini-3-flash-preview',
   'gemini-3.8-flash',
@@ -31,7 +31,8 @@ function normalizeCategory(raw: any): string {
 
 export function normalizeGstRate(raw: any): number {
   const num = Number(raw);
-  if (num === 12 || num === 18 || num === 28) return 12;
+  if (num === 18 || num === 28) return 18;
+  if (num === 12) return 12;
   return 5;
 }
 
@@ -773,7 +774,7 @@ export class MedicineService {
         const mrp = Number(item.mrp) || Number(item.sellingPrice) || purchasePrice * 1.25;
         const sellingPrice = Number(item.sellingPrice) || mrp;
         const gstRate = item.gstRate !== undefined && item.gstRate !== null && !isNaN(Number(item.gstRate))
-          ? Number(item.gstRate)
+          ? normalizeGstRate(item.gstRate)
           : 12;
         const parsedExpDate = item.expiryDate ? parseExpiryDate(item.expiryDate) : parseExpiryDate(null);
         const barcode = item.barcode ? item.barcode.trim() : null;

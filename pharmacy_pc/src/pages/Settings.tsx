@@ -89,7 +89,7 @@ const SUBSCRIPTION_PLANS: SubscriptionPlanConfig[] = [
     features: [
       { text: 'Unlimited PC POS + Offline Billing' },
       { text: '80mm / 58mm / A4 Thermal Print' },
-      { text: 'Sales, Stock & 5% / 12% GST Reports' },
+      { text: 'Sales, Stock & 5% / 12% / 18% GST Reports' },
       { text: 'WhatsApp Digital Bill Receipts' },
       { text: 'Mobile App Access (1 Phone)', highlight: true },
     ],
