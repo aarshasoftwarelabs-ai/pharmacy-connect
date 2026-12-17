@@ -58,14 +58,16 @@ export default function DistributorSettings() {
     try {
       setLoading(true);
       if (editingDistributor) {
-        await updateDistributor(editingDistributor.id, formData);
+        const updated = await updateDistributor(editingDistributor.id, formData);
+        setDistributors(prev => prev.map(d => (d.id === editingDistributor.id ? updated : d)));
       } else {
-        await createDistributor(formData);
+        const created = await createDistributor(formData);
+        setDistributors(prev => [created, ...prev]);
       }
-      await loadData();
       setIsModalOpen(false);
     } catch (err: any) {
       alert(err.message || 'Failed to save distributor');
+    } finally {
       setLoading(false);
     }
   };

@@ -41,6 +41,7 @@ export default function Billing() {
   const [returnReason, setReturnReason] = useState('Customer Return');
   const [returningBill, setReturningBill] = useState(false);
   const [returnError, setReturnError] = useState<string | null>(null);
+  const [visibleBillsCount, setVisibleBillsCount] = useState<number>(30);
   const previousBillIdsRef = useRef<Set<string | number>>(new Set());
 
   const fetchBillingData = async (isBackground = false) => {
@@ -302,11 +303,11 @@ export default function Billing() {
                   <p className="text-slate-500 font-medium">No bills created yet.</p>
                 </div>
               ) : (
-                <motion.div variants={containerVariants} initial="hidden" animate="show" className="space-y-4">
-                  {bills.map(bill => {
+                <div className="space-y-4">
+                  {bills.slice(0, visibleBillsCount).map(bill => {
                     const isRecent = (Date.now() - new Date(bill.createdAt).getTime()) < 180000;
                     return (
-                      <motion.div variants={itemVariants} whileHover={{ y: -2 }} key={bill.id} className={`bg-slate-50/50 border ${isRecent ? 'border-emerald-400 bg-emerald-50/40 shadow-sm' : 'border-slate-100'} rounded-2xl p-5 hover:border-emerald-200 hover:bg-emerald-50/30 hover:shadow-md transition-all flex flex-col gap-4`}>
+                      <div key={bill.id} className={`bg-slate-50/50 border ${isRecent ? 'border-emerald-400 bg-emerald-50/40 shadow-sm' : 'border-slate-100'} rounded-2xl p-5 hover:border-emerald-200 hover:bg-emerald-50/30 hover:shadow-md transition-colors flex flex-col gap-4`}>
                         <div className="flex justify-between items-start">
                           <div>
                             <div className="flex items-center gap-2 mb-1.5">
@@ -396,10 +397,19 @@ export default function Billing() {
                           </button>
                         </div>
                       </div>
-                    </motion.div>
+                    </div>
                     );
                   })}
-                </motion.div>
+                  {bills.length > visibleBillsCount && (
+                    <button
+                      type="button"
+                      onClick={() => setVisibleBillsCount(prev => prev + 30)}
+                      className="w-full py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 transition-colors"
+                    >
+                      Show More Bills ({bills.length - visibleBillsCount} more)
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </motion.div>

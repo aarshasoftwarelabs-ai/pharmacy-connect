@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo, useDeferredValue } from 'react';
 import { useOutletContext } from 'react-router-dom';
 import { 
   Package, 
@@ -29,12 +29,16 @@ import DistributorCsvImport from '../components/inventory/DistributorCsvImport';
 import MedicineBatchesModal from '../components/inventory/MedicineBatchesModal';
 import DeadStockModule from '../components/inventory/DeadStockModule';
 import ShortageBookModule from '../components/inventory/ShortageBookModule';
+import PaginationBar from '../components/ui/PaginationBar';
 import { BatchService } from '../services/batchService';
 
 export default function Inventory() {
   const outletCtx = useOutletContext<DashboardOutletContext | undefined>();
   const [activeInventoryTab, setActiveInventoryTab] = useState<'STOCK' | 'EXPIRY_RETURNS' | 'SHORTAGE_BOOK' | 'CSV_IMPORT' | 'DEAD_STOCK'>('STOCK');
   const [searchTerm, setSearchTerm] = useState('');
+  const deferredSearchTerm = useDeferredValue(searchTerm);
+  const [medPage, setMedPage] = useState(1);
+  const MED_PAGE_SIZE = 50;
   const [medicines, setMedicines] = useState<Medicine[]>([]);
   const [distributors, setDistributors] = useState<Distributor[]>([]);
   const [pharmacy, setPharmacy] = useState<PharmacyProfile | null>(null);
@@ -188,18 +192,19 @@ export default function Inventory() {
 
   const handleSaveMedicine = async (medData: Partial<Medicine>) => {
     try {
-      setLoading(true);
+      let savedMed: Medicine;
       if (medData.id) {
-        await updateMedicine(medData.id, { ...medData, pharmacyId: getPharmacyId() } as any);
+        savedMed = await updateMedicine(medData.id, { ...medData, pharmacyId: getPharmacyId() } as any);
+        setMedicines(prev => prev.map(m => (m.id === savedMed.id ? savedMed : m)));
       } else {
-        await createMedicine({ ...medData, pharmacyId: getPharmacyId() } as any);
+        savedMed = await createMedicine({ ...medData, pharmacyId: getPharmacyId() } as any);
+        setMedicines(prev => [savedMed, ...prev]);
       }
-      await loadInitialData(); // Refresh list
       setIsAddModalOpen(false);
       setSelectedMedicine(null);
+      fetchMedicines().then(setMedicines).catch(() => {});
     } catch (err: any) {
       alert(err.message || 'Failed to save medicine');
-      setLoading(false);
     }
   };
 
@@ -278,44 +283,71 @@ export default function Inventory() {
     }
   };
 
-  const filteredMedicines = medicines.filter(m => {
-    const matchesSearch = m.name.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                          m.category.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                          m.sku.toLowerCase().includes(searchTerm.toLowerCase());
-    
-    const isLowStock = m.currentStock > 0 && m.currentStock <= m.minimumStock;
-    const isOutOfStock = m.currentStock === 0;
+  const filteredMedicines = useMemo(() => {
+    const q = deferredSearchTerm.trim().toLowerCase();
+    return medicines.filter(m => {
+      const matchesSearch = !q ||
+        m.name.toLowerCase().includes(q) ||
+        (m.category || '').toLowerCase().includes(q) ||
+        (m.sku || '').toLowerCase().includes(q) ||
+        (m.barcode || '').toLowerCase().includes(q);
 
-    let matchesFilter = true;
-    if (statusFilter === 'LOW_STOCK') matchesFilter = isLowStock;
-    else if (statusFilter === 'OUT_OF_STOCK') matchesFilter = isOutOfStock;
+      const isLowStock = m.currentStock > 0 && m.currentStock <= m.minimumStock;
+      const isOutOfStock = m.currentStock === 0;
 
-    return matchesSearch && matchesFilter;
-  });
+      let matchesFilter = true;
+      if (statusFilter === 'LOW_STOCK') matchesFilter = isLowStock;
+      else if (statusFilter === 'OUT_OF_STOCK') matchesFilter = isOutOfStock;
 
-  const lowStockCount = medicines.filter(m => m.currentStock <= m.minimumStock).length;
-  
-  // Calculate expiring soon (within 30 days)
-  const today = new Date();
-  const thirtyDaysFromNow = new Date();
-  thirtyDaysFromNow.setDate(today.getDate() + 30);
-  
-  const expiringSoonCount = medicines.filter(m => {
-    const batchDates = (m.batches || [])
-      .filter((b: any) => (b.availableQuantity ?? b.quantity ?? 0) > 0 && b.expiryDate)
-      .map((b: any) => new Date(b.expiryDate).getTime())
-      .filter((t: number) => !isNaN(t));
-    if (batchDates.length > 0) {
-      return Math.min(...batchDates) <= thirtyDaysFromNow.getTime();
+      return matchesSearch && matchesFilter;
+    });
+  }, [medicines, deferredSearchTerm, statusFilter]);
+
+  useEffect(() => {
+    setMedPage(1);
+  }, [deferredSearchTerm, statusFilter]);
+
+  const paginatedMedicines = useMemo(() => {
+    const start = (medPage - 1) * MED_PAGE_SIZE;
+    return filteredMedicines.slice(start, start + MED_PAGE_SIZE);
+  }, [filteredMedicines, medPage]);
+
+  const { today, thirtyDaysFromNow, lowStockCount, expiringSoonCount, smartReorderCount, missingBarcodeCount, missingBatchCount } = useMemo(() => {
+    const now = new Date();
+    const thirtyDaysDate = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000);
+    const thirtyDaysLimit = thirtyDaysDate.getTime();
+    let low = 0;
+    let expiring = 0;
+    let missingBc = 0;
+    let missingBatch = 0;
+
+    for (const m of medicines) {
+      if (m.currentStock <= m.minimumStock) low++;
+      if (!m.barcode || m.barcode.trim() === '') missingBc++;
+      if (!m.batches || m.batches.length === 0) missingBatch++;
+
+      const batchDates = (m.batches || [])
+        .filter((b: any) => (b.availableQuantity ?? b.quantity ?? 0) > 0 && b.expiryDate)
+        .map((b: any) => new Date(b.expiryDate).getTime())
+        .filter((t: number) => !isNaN(t));
+
+      if (batchDates.length > 0) {
+        if (Math.min(...batchDates) <= thirtyDaysLimit) expiring++;
+      } else if (m.expiryDate && new Date(m.expiryDate).getTime() <= thirtyDaysLimit) {
+        expiring++;
+      }
     }
-    if (!m.expiryDate) return false;
-    const expDate = new Date(m.expiryDate);
-    return expDate <= thirtyDaysFromNow;
-  }).length;
-  
-  const smartReorderCount = lowStockCount;
-  const missingBarcodeCount = medicines.filter(m => !m.barcode || m.barcode.trim() === '').length;
-  const missingBatchCount = medicines.filter(m => !m.batches || m.batches.length === 0).length;
+
+    return {
+      today: now,
+      thirtyDaysFromNow: thirtyDaysDate,
+      lowStockCount: low,
+      expiringSoonCount: expiring,
+      smartReorderCount: low,
+      missingBarcodeCount: missingBc,
+      missingBatchCount: missingBatch,
+    };
+  }, [medicines]);
 
   return (
     <div className="w-full pb-12 space-y-6">
@@ -478,7 +510,7 @@ export default function Inventory() {
           pharmacyName={pharmacy?.name} 
         />
       ) : activeInventoryTab === 'CSV_IMPORT' ? (
-        <DistributorCsvImport onSuccess={() => { loadInitialData(); setActiveInventoryTab('STOCK'); }} />
+        <DistributorCsvImport onSuccess={() => { setActiveInventoryTab('STOCK'); void loadInitialData(); }} />
       ) : activeInventoryTab === 'DEAD_STOCK' ? (
         <DeadStockModule pharmacy={pharmacy} onOpenReturnModule={() => setActiveInventoryTab('EXPIRY_RETURNS')} />
       ) : (
@@ -588,7 +620,7 @@ export default function Inventory() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredMedicines.map((item) => {
+                {paginatedMedicines.map((item) => {
                   const isLowStock = item.currentStock <= item.minimumStock;
                   const isCriticalStock = item.currentStock <= (item.minimumStock / 2);
                   const isOverStocked = item.currentStock > (item.minimumStock * 3);
@@ -742,6 +774,13 @@ export default function Inventory() {
             </table>
           )}
         </div>
+        <PaginationBar
+          totalItems={filteredMedicines.length}
+          currentPage={medPage}
+          pageSize={MED_PAGE_SIZE}
+          onPageChange={setMedPage}
+          itemLabel="medicines"
+        />
       </div>
         </>
       )}

@@ -503,6 +503,12 @@ export const ensureSchema = async () => {
         CREATE INDEX IF NOT EXISTS idx_sched_h1_pharmacy ON schedule_h1_register(pharmacy_id);
         CREATE INDEX IF NOT EXISTS idx_sched_h1_date ON schedule_h1_register(supply_date);
         CREATE INDEX IF NOT EXISTS idx_sched_h1_med ON schedule_h1_register(medicine_id);
+        CREATE INDEX IF NOT EXISTS idx_medicines_pharmacy_name ON medicines(pharmacy_id, name);
+        CREATE INDEX IF NOT EXISTS idx_medicine_batches_med ON medicine_batches(medicine_id);
+        CREATE INDEX IF NOT EXISTS idx_medicine_batches_pharm_med ON medicine_batches(pharmacy_id, medicine_id);
+        CREATE INDEX IF NOT EXISTS idx_bills_pharmacy_created ON bills(pharmacy_id, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_bill_items_bill ON bill_items(bill_id);
+        CREATE INDEX IF NOT EXISTS idx_purchase_invoices_pharm_date ON purchase_invoices(pharmacy_id, invoice_date DESC);
 
         -- Auto-flag known Schedule H1 active molecules in existing medicine catalogues
         UPDATE medicines

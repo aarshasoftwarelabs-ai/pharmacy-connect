@@ -131,8 +131,14 @@ export class BillingService {
              b.total_taxable_amount AS "totalTaxableAmount", b.total_cgst AS "totalCgst",
              b.total_sgst AS "totalSgst", b.total_igst AS "totalIgst", b.total_gst AS "totalGst",
              b.created_at AS "createdAt",
-             (
-               SELECT COALESCE(json_agg(
+             COALESCE(bi_agg.items, '[]'::json) as items
+      FROM bills b
+      LEFT JOIN users u ON b.user_id = u.id
+      LEFT JOIN medicine_requests mr ON b.medicine_request_id = mr.id
+      LEFT JOIN users mr_u ON mr.user_id = mr_u.id
+      LEFT JOIN (
+        SELECT bi.bill_id,
+               json_agg(
                  json_build_object(
                    'id', bi.id,
                    'medicineName', bi.medicine_name,
@@ -146,14 +152,12 @@ export class BillingService {
                    'sgst', bi.sgst,
                    'igst', bi.igst
                  )
-               ), '[]'::json)
-               FROM bill_items bi
-               WHERE bi.bill_id = b.id
-             ) as items
-      FROM bills b
-      LEFT JOIN users u ON b.user_id = u.id
-      LEFT JOIN medicine_requests mr ON b.medicine_request_id = mr.id
-      LEFT JOIN users mr_u ON mr.user_id = mr_u.id
+               ) as items
+        FROM bill_items bi
+        JOIN bills pb ON pb.id = bi.bill_id
+        WHERE pb.pharmacy_id = $1
+        GROUP BY bi.bill_id
+      ) bi_agg ON bi_agg.bill_id = b.id
       WHERE b.pharmacy_id = $1
       ORDER BY b.created_at DESC
     `;

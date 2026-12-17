@@ -1,6 +1,7 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useMemo, useDeferredValue } from 'react';
 import { PurchaseService } from '../services/purchaseService';
 import { SupplierService } from '../services/supplierService';
+import PaginationBar from '../components/ui/PaginationBar';
 import {
   Plus, Eye, Wand2, FileText, Package, X,
   Search, ShieldCheck, DollarSign, Clock, CheckCircle2,
@@ -81,6 +82,9 @@ export default function Purchases() {
   
   // UI states
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
+  const [purchasePage, setPurchasePage] = useState(1);
+  const PURCHASE_PAGE_SIZE = 50;
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'PAID' | 'PARTIAL' | 'PENDING'>('ALL');
   const [supplierFilter, setSupplierFilter] = useState('ALL');
   const [error, setError] = useState('');
@@ -125,8 +129,9 @@ export default function Purchases() {
   const [gstRate, setGstRate] = useState<number>(DEFAULT_GST_RATE);
   const [itemDiscount, setItemDiscount] = useState<number>(0);
 
-  // AI Scanning state
+  // AI Scanning & Save state
   const [scanning, setScanning] = useState(false);
+  const [savingPurchase, setSavingPurchase] = useState(false);
   const [scannedSupplierName, setScannedSupplierName] = useState<string | null>(null);
   const [scannedSupplierMeta, setScannedSupplierMeta] = useState<any | null>(null);
   const [quickAddingSupplier, setQuickAddingSupplier] = useState(false);
@@ -278,8 +283,8 @@ export default function Purchases() {
 
   // Filtered Purchases list
   const filteredPurchases = useMemo(() => {
+    const q = deferredSearchQuery.toLowerCase().trim();
     return purchases.filter(p => {
-      const q = searchQuery.toLowerCase().trim();
       const matchQuery = !q ||
         p.invoice_number?.toLowerCase().includes(q) ||
         p.supplier_name?.toLowerCase().includes(q) ||
@@ -290,7 +295,16 @@ export default function Purchases() {
 
       return matchQuery && matchStatus && matchSupplier;
     });
-  }, [purchases, searchQuery, statusFilter, supplierFilter]);
+  }, [purchases, deferredSearchQuery, statusFilter, supplierFilter]);
+
+  useEffect(() => {
+    setPurchasePage(1);
+  }, [deferredSearchQuery, statusFilter, supplierFilter]);
+
+  const paginatedPurchases = useMemo(() => {
+    const start = (purchasePage - 1) * PURCHASE_PAGE_SIZE;
+    return filteredPurchases.slice(start, start + PURCHASE_PAGE_SIZE);
+  }, [filteredPurchases, purchasePage]);
 
   const resetForm = () => {
     setSupplierId('');
@@ -418,8 +432,9 @@ export default function Purchases() {
     }
 
     try {
+      setSavingPurchase(true);
       setError('');
-      await PurchaseService.createPurchase({
+      const created = await PurchaseService.createPurchase({
         supplier_id: parseInt(supplierId),
         invoice_number: invoiceNumber.trim(),
         invoice_date: invoiceDate,
@@ -440,13 +455,31 @@ export default function Purchases() {
         items
       });
 
+      const supObj = suppliers.find(s => s.id?.toString() === supplierId);
+      if (created) {
+        setPurchases(prev => [
+          {
+            ...created,
+            supplier_name: supObj?.supplier_name || created.supplier_name || 'Supplier',
+            supplier_city: supObj?.city || created.supplier_city || '',
+            supplier_gstin: supObj?.gstin || created.supplier_gstin || '',
+            supplier_dl: supObj?.drug_license_number || created.supplier_dl || '',
+            supplier_mobile: supObj?.mobile || created.supplier_mobile || '',
+            supplier_email: supObj?.email || created.supplier_email || '',
+          },
+          ...prev,
+        ]);
+      }
+
       setShowModal(false);
       resetForm();
       setSuccessMsg('✅ Purchase invoice created successfully! Stock and supplier ledger updated.');
       setTimeout(() => setSuccessMsg(''), 4000);
-      await fetchInitial();
+      PurchaseService.getPurchases().then(data => { if (data) setPurchases(data); }).catch(() => {});
     } catch (err: any) {
       setError(err.message || 'Failed to save purchase invoice');
+    } finally {
+      setSavingPurchase(false);
     }
   };
 
@@ -600,10 +633,8 @@ export default function Purchases() {
         upi_id: scannedSupplierMeta.upi || null,
         status: 'ACTIVE',
       });
-      const updatedSuppliers = await SupplierService.getSuppliers();
-      const activeList = (updatedSuppliers || []).filter((s: any) => s.status === 'ACTIVE');
-      setSuppliers(activeList);
       if (created?.id) {
+        setSuppliers(prev => [created, ...prev.filter(s => s.id !== created.id)]);
         setSupplierId(created.id.toString());
       }
       setScannedSupplierName(null);
@@ -668,10 +699,26 @@ export default function Purchases() {
         });
       }
 
+      if (updated) {
+        setPurchases(prev =>
+          prev.map(row =>
+            row.id === payTarget.id
+              ? {
+                  ...row,
+                  paid_amount: updated.paid_amount,
+                  balance_amount: updated.balance_amount,
+                  payment_status: updated.payment_status,
+                  notes: updated.notes,
+                }
+              : row
+          )
+        );
+      }
+
       setPayTarget(null);
       setSuccessMsg(`✅ Payment of ₹${payInputAmount.toFixed(2)} recorded for ${payTarget.invoice_number}!`);
       setTimeout(() => setSuccessMsg(''), 4000);
-      await fetchInitial();
+      PurchaseService.getPurchases().then(data => { if (data) setPurchases(data); }).catch(() => {});
     } catch (err: any) {
       setPayError(err.message || 'Failed to record payment');
     } finally {
@@ -1151,7 +1198,7 @@ export default function Purchases() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
-                {filteredPurchases.map(p => {
+                {paginatedPurchases.map(p => {
                   const grandTotalNum = parseFloat(p.grand_total) || 0;
                   const balanceNum = parseFloat(p.balance_amount) || 0;
                   const isPaid = p.payment_status === 'PAID';
@@ -1276,6 +1323,13 @@ export default function Purchases() {
             </table>
           </div>
         )}
+        <PaginationBar
+          totalItems={filteredPurchases.length}
+          currentPage={purchasePage}
+          pageSize={PURCHASE_PAGE_SIZE}
+          onPageChange={setPurchasePage}
+          itemLabel="invoices"
+        />
       </div>
 
       {/* 5. Create Purchase Invoice Modal */}
@@ -1900,10 +1954,11 @@ export default function Purchases() {
                 </button>
                 <button
                   type="button"
+                  disabled={savingPurchase}
                   onClick={handleSubmit}
-                  className="px-6 py-2 bg-gradient-to-r from-pharmacy-600 to-emerald-600 hover:from-pharmacy-700 hover:to-emerald-700 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-500/20 transition-all hover:scale-[1.02]"
+                  className="px-6 py-2 bg-gradient-to-r from-pharmacy-600 to-emerald-600 hover:from-pharmacy-700 hover:to-emerald-700 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-500/20 transition-all hover:scale-[1.02] disabled:opacity-60"
                 >
-                  Save & Update Stock
+                  {savingPurchase ? 'Saving...' : 'Save & Update Stock'}
                 </button>
               </div>
             </div>

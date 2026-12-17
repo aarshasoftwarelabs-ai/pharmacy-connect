@@ -1,8 +1,9 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useDeferredValue } from 'react';
 import { Users, Search, Filter, MoreVertical, Phone, AlertCircle, Loader2, Calendar, DollarSign, Activity } from 'lucide-react';
-import { motion, Variants } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { CustomerService, CustomerProfile } from '../services/customerService';
 import { RefillService, RefillReminder } from '../services/refillService';
+import PaginationBar from '../components/ui/PaginationBar';
 
 export default function Customers() {
   const [customers, setCustomers] = useState<CustomerProfile[]>([]);
@@ -12,7 +13,10 @@ export default function Customers() {
   const [calculatingRefills, setCalculatingRefills] = useState(false);
   
   const [searchTerm, setSearchTerm] = useState('');
+  const deferredSearch = useDeferredValue(searchTerm);
   const [filter, setFilter] = useState('All'); // All, Active, Inactive, RefillDue
+  const [custPage, setCustPage] = useState(1);
+  const CUST_PAGE_SIZE = 50;
 
   useEffect(() => {
     fetchData();
@@ -48,33 +52,39 @@ export default function Customers() {
     }
   };
 
+  const remindersByCustomer = useMemo(() => {
+    const map = new Map<number, RefillReminder[]>();
+    for (const r of reminders) {
+      const list = map.get(r.customer_id);
+      if (list) list.push(r);
+      else map.set(r.customer_id, [r]);
+    }
+    return map;
+  }, [reminders]);
+
   const filteredCustomers = useMemo(() => {
     let result = customers;
-    if (searchTerm) {
+    const q = deferredSearch.trim().toLowerCase();
+    if (q) {
       result = result.filter(c => 
-        (c.display_name?.toLowerCase().includes(searchTerm.toLowerCase())) || 
-        (c.phone?.includes(searchTerm))
+        (c.display_name?.toLowerCase().includes(q)) || 
+        (c.phone?.includes(q))
       );
     }
     if (filter === 'RefillDue') {
-      const refillCustomerIds = new Set(reminders.map(r => r.customer_id));
-      result = result.filter(c => refillCustomerIds.has(c.id));
+      result = result.filter(c => remindersByCustomer.has(c.id));
     }
     return result;
-  }, [customers, searchTerm, filter, reminders]);
+  }, [customers, deferredSearch, filter, remindersByCustomer]);
 
-  const containerVariants: Variants = {
-    hidden: { opacity: 0 },
-    show: {
-      opacity: 1,
-      transition: { staggerChildren: 0.05 }
-    }
-  };
+  useEffect(() => {
+    setCustPage(1);
+  }, [deferredSearch, filter]);
 
-  const itemVariants: Variants = {
-    hidden: { opacity: 0, y: 10 },
-    show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 300, damping: 24 } }
-  };
+  const paginatedCustomers = useMemo(() => {
+    const start = (custPage - 1) * CUST_PAGE_SIZE;
+    return filteredCustomers.slice(start, start + CUST_PAGE_SIZE);
+  }, [filteredCustomers, custPage]);
 
   return (
     <motion.div 
@@ -173,12 +183,7 @@ export default function Customers() {
                 <th scope="col" className="relative px-6 py-4"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
-            <motion.tbody 
-              variants={containerVariants}
-              initial="hidden"
-              animate="show"
-              className="bg-white divide-y divide-slate-200/60"
-            >
+            <tbody className="bg-white divide-y divide-slate-200/60">
               {loading ? (
                 <tr>
                   <td colSpan={6} className="px-6 py-12 text-center">
@@ -193,12 +198,11 @@ export default function Customers() {
                     <p className="text-sm text-slate-500">{error}</p>
                   </td>
                 </tr>
-              ) : filteredCustomers.length > 0 ? (
-                filteredCustomers.map((customer) => {
-                  const customerReminders = reminders.filter(r => r.customer_id === customer.id);
+              ) : paginatedCustomers.length > 0 ? (
+                paginatedCustomers.map((customer) => {
+                  const customerReminders = remindersByCustomer.get(customer.id) || [];
                   return (
-                    <motion.tr 
-                      variants={itemVariants}
+                    <tr 
                       key={customer.id} 
                       className="hover:bg-slate-50 transition-colors"
                     >
@@ -274,20 +278,27 @@ export default function Customers() {
                           <MoreVertical className="h-5 w-5" />
                         </button>
                       </td>
-                    </motion.tr>
+                    </tr>
                   )
                 })
               ) : (
-                <motion.tr variants={itemVariants}>
+                <tr>
                   <td colSpan={6} className="px-6 py-12 text-center">
                     <Users className="h-10 w-10 text-slate-300 mx-auto mb-3" />
                     <h3 className="text-sm font-medium text-slate-900">No customers found</h3>
                     <p className="text-sm text-slate-500 mt-1">Try adjusting your search or filters.</p>
                   </td>
-                </motion.tr>
+                </tr>
               )}
-            </motion.tbody>
+            </tbody>
           </table>
+          <PaginationBar
+            totalItems={filteredCustomers.length}
+            currentPage={custPage}
+            pageSize={CUST_PAGE_SIZE}
+            onPageChange={setCustPage}
+            itemLabel="customers"
+          />
         </div>
       </motion.div>
     </motion.div>

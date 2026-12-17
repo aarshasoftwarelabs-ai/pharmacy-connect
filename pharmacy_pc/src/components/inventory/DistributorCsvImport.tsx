@@ -13,10 +13,35 @@ import {
   HelpCircle,
   Layers,
   ArrowUpRight,
-  FolderSync
+  FolderSync,
+  Plus
 } from 'lucide-react';
 import { bulkImportMedicines } from '../../services/medicineService';
-import { normalizeGstRate } from '../../utils/gstUtils';
+import { ALLOWED_GST_RATES, DEFAULT_GST_RATE, normalizeGstRate } from '../../utils/gstUtils';
+import CustomDatePicker from '../ui/CustomDatePicker';
+import PaginationBar from '../ui/PaginationBar';
+
+function validateParsedRow(row: Omit<ParsedMedicineRow, 'isValid' | 'validationError'>): ParsedMedicineRow {
+  const cleanName = (row.name || '').trim();
+  const qty = Number.isFinite(row.quantity) ? row.quantity : 0;
+  let isValid = true;
+  let validationError = '';
+
+  if (!cleanName || cleanName.length < 2) {
+    isValid = false;
+    validationError = 'Medicine Name is missing';
+  } else if (qty < 0) {
+    isValid = false;
+    validationError = 'Quantity cannot be negative';
+  }
+
+  return {
+    ...row,
+    quantity: qty >= 0 ? qty : 0,
+    isValid,
+    validationError,
+  };
+}
 
 export interface ParsedMedicineRow {
   name: string;
@@ -46,6 +71,8 @@ export default function DistributorCsvImport({ onSuccess }: Props) {
   const [showGuide, setShowGuide] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [parsedRows, setParsedRows] = useState<ParsedMedicineRow[]>([]);
+  const [csvPage, setCsvPage] = useState(1);
+  const CSV_PAGE_SIZE = 50;
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState<{ importedCount: number; totalStockAdded: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -250,39 +277,28 @@ export default function DistributorCsvImport({ onSuccess }: Props) {
       const mrp = idxMrp !== -1 ? cleanNum(values[idxMrp]) : 0;
       const parsedSelling = idxSelling !== -1 ? cleanNum(values[idxSelling]) : 0;
       const sellingPrice = parsedSelling > 0 ? parsedSelling : (mrp > 0 ? mrp : purchasePrice * 1.25);
-      const gstRate = idxGst !== -1 ? normalizeGstRate(cleanNum(values[idxGst])) : 5;
-
-      let isValid = true;
-      let validationError = '';
-
-      if (!name || name.length < 2) {
-        isValid = false;
-        validationError = 'Medicine Name is missing';
-      } else if (qty < 0) {
-        isValid = false;
-        validationError = 'Quantity cannot be negative';
-      }
+      const gstRate = idxGst !== -1 ? normalizeGstRate(cleanNum(values[idxGst])) : DEFAULT_GST_RATE;
 
       // Format Expiry Date
       const rawExp = idxExpiry !== -1 ? values[idxExpiry] : '';
       const expDate = normalizeExpiryDate(rawExp);
 
-      rows.push({
-        name,
-        genericName: idxGeneric !== -1 ? values[idxGeneric]?.trim() : '',
-        category: idxCategory !== -1 ? values[idxCategory]?.trim() || 'General Pharma' : 'General Pharma',
-        batchNumber: (idxBatch !== -1 && values[idxBatch]?.trim()) ? values[idxBatch]?.trim() : `BAT-${Date.now().toString().slice(-4)}-${rows.length + 1}`,
-        expiryDate: expDate || undefined,
-        quantity: qty >= 0 ? qty : 0,
-        purchasePrice: purchasePrice,
-        mrp: mrp > 0 ? mrp : sellingPrice,
-        sellingPrice: sellingPrice,
-        gstRate: gstRate,
-        hsnCode: idxHsn !== -1 ? values[idxHsn]?.trim() || '3004' : '3004',
-        barcode: idxBarcode !== -1 ? values[idxBarcode]?.trim() : undefined,
-        isValid,
-        validationError
-      });
+      rows.push(
+        validateParsedRow({
+          name,
+          genericName: idxGeneric !== -1 ? values[idxGeneric]?.trim() : '',
+          category: idxCategory !== -1 ? values[idxCategory]?.trim() || 'General Pharma' : 'General Pharma',
+          batchNumber: (idxBatch !== -1 && values[idxBatch]?.trim()) ? values[idxBatch]?.trim() : `BAT-${Date.now().toString().slice(-4)}-${rows.length + 1}`,
+          expiryDate: expDate || undefined,
+          quantity: qty >= 0 ? qty : 0,
+          purchasePrice: purchasePrice,
+          mrp: mrp > 0 ? mrp : sellingPrice,
+          sellingPrice: sellingPrice,
+          gstRate: gstRate,
+          hsnCode: idxHsn !== -1 ? values[idxHsn]?.trim() || '3004' : '3004',
+          barcode: idxBarcode !== -1 ? values[idxBarcode]?.trim() : undefined,
+        })
+      );
     }
 
     return rows;
@@ -305,6 +321,7 @@ export default function DistributorCsvImport({ onSuccess }: Props) {
           throw new Error('No medicine rows found in this file.');
         }
         setParsedRows(parsed);
+        setCsvPage(1);
       } catch (err: any) {
         setError(err.message || 'Failed to parse inventory file');
         setParsedRows([]);
@@ -318,6 +335,29 @@ export default function DistributorCsvImport({ onSuccess }: Props) {
 
   const handleRemoveRow = (index: number) => {
     setParsedRows(parsedRows.filter((_, idx) => idx !== index));
+  };
+
+  const handleUpdateRow = (index: number, patch: Partial<ParsedMedicineRow>) => {
+    setParsedRows(prev =>
+      prev.map((row, idx) => (idx === index ? validateParsedRow({ ...row, ...patch }) : row))
+    );
+  };
+
+  const handleAddRow = () => {
+    const newRow = validateParsedRow({
+      name: '',
+      genericName: '',
+      category: 'General Pharma',
+      batchNumber: `BAT-${Date.now().toString().slice(-4)}-${parsedRows.length + 1}`,
+      expiryDate: '',
+      quantity: 1,
+      purchasePrice: 0,
+      mrp: 0,
+      sellingPrice: 0,
+      gstRate: DEFAULT_GST_RATE,
+      hsnCode: '3004',
+    });
+    setParsedRows(prev => [...prev, newRow]);
   };
 
   const validRows = parsedRows.filter(r => r.isValid);
@@ -576,7 +616,16 @@ export default function DistributorCsvImport({ onSuccess }: Props) {
               </p>
             </div>
 
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <button
+                type="button"
+                onClick={handleAddRow}
+                className="flex items-center px-3.5 py-2.5 text-xs font-bold text-emerald-700 hover:text-emerald-900 border border-emerald-200 rounded-xl bg-emerald-50 hover:bg-emerald-100 transition"
+              >
+                <Plus className="w-3.5 h-3.5 mr-1.5" />
+                Add Row
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
@@ -626,42 +675,128 @@ export default function DistributorCsvImport({ onSuccess }: Props) {
             </div>
           </div>
 
-          {/* Preview Table */}
-          <div className="overflow-x-auto max-h-[500px] overflow-y-auto custom-scrollbar border-t border-slate-200">
+          {/* Preview Table (Inline Editable) */}
+          <div className="overflow-x-auto max-h-[520px] overflow-y-auto custom-scrollbar border-t border-slate-200">
             <table className="w-full text-left border-collapse text-xs">
               <thead className="bg-slate-50 sticky top-0 z-10 border-b border-slate-200">
                 <tr className="font-bold text-slate-600 uppercase tracking-wider text-[11px]">
-                  <th className="py-3 px-4">#</th>
-                  <th className="py-3 px-4">Medicine Name</th>
-                  <th className="py-3 px-4">Company / Category</th>
-                  <th className="py-3 px-4">Batch No</th>
-                  <th className="py-3 px-4">Expiry Date</th>
-                  <th className="py-3 px-4 text-right">Qty</th>
-                  <th className="py-3 px-4 text-right">Purchase (₹)</th>
-                  <th className="py-3 px-4 text-right">MRP (₹)</th>
-                  <th className="py-3 px-4 text-right">Selling (₹)</th>
-                  <th className="py-3 px-4 text-center">Status</th>
-                  <th className="py-3 px-4 text-center">Action</th>
+                  <th className="py-3 px-3">#</th>
+                  <th className="py-3 px-3">Medicine Name</th>
+                  <th className="py-3 px-3">Company / Category</th>
+                  <th className="py-3 px-3">Batch No</th>
+                  <th className="py-3 px-3">Expiry Date</th>
+                  <th className="py-3 px-3 text-right">Qty</th>
+                  <th className="py-3 px-3 text-right">Purchase (₹)</th>
+                  <th className="py-3 px-3 text-right">MRP (₹)</th>
+                  <th className="py-3 px-3 text-right">Selling (₹)</th>
+                  <th className="py-3 px-3 text-center">GST %</th>
+                  <th className="py-3 px-3 text-center">Status</th>
+                  <th className="py-3 px-3 text-center">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {parsedRows.map((row, idx) => (
+                {parsedRows
+                  .slice((csvPage - 1) * CSV_PAGE_SIZE, csvPage * CSV_PAGE_SIZE)
+                  .map((row, localIdx) => {
+                    const idx = (csvPage - 1) * CSV_PAGE_SIZE + localIdx;
+                    return (
                   <tr key={idx} className={row.isValid ? 'hover:bg-slate-50/80' : 'bg-red-50/40'}>
-                    <td className="py-3 px-4 text-slate-400 font-mono">{idx + 1}</td>
-                    <td className="py-3 px-4 font-bold text-slate-900">
-                      {row.name || <span className="text-red-500 italic">Missing Name</span>}
+                    <td className="py-2.5 px-3 text-slate-400 font-mono">{idx + 1}</td>
+                    <td className="py-2.5 px-3 min-w-[175px]">
+                      <input
+                        type="text"
+                        value={row.name}
+                        placeholder="Medicine Name..."
+                        onChange={e => handleUpdateRow(idx, { name: e.target.value })}
+                        className={`w-full px-2 py-1 rounded-lg border font-bold text-xs outline-none ${
+                          row.name.trim().length >= 2
+                            ? 'border-slate-200 bg-white text-slate-900 focus:border-emerald-500'
+                            : 'border-red-400 bg-red-50 text-red-900 placeholder:text-red-500'
+                        }`}
+                      />
                       {row.genericName && (
-                        <span className="block text-[10px] text-emerald-700 font-semibold">{row.genericName}</span>
+                        <span className="block text-[10px] text-emerald-700 font-semibold mt-0.5 truncate">{row.genericName}</span>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-slate-600 font-medium">{row.category || '-'}</td>
-                    <td className="py-3 px-4 font-mono font-semibold text-slate-800">{row.batchNumber || '-'}</td>
-                    <td className="py-3 px-4 text-slate-700 font-mono">{row.expiryDate || '-'}</td>
-                    <td className="py-3 px-4 text-right font-black text-slate-900">{row.quantity}</td>
-                    <td className="py-3 px-4 text-right text-slate-700">₹{(row.purchasePrice || 0).toFixed(2)}</td>
-                    <td className="py-3 px-4 text-right text-slate-700">₹{(row.mrp || 0).toFixed(2)}</td>
-                    <td className="py-3 px-4 text-right font-black text-emerald-700">₹{(row.sellingPrice || 0).toFixed(2)}</td>
-                    <td className="py-3 px-4 text-center">
+                    <td className="py-2.5 px-3 min-w-[130px]">
+                      <input
+                        type="text"
+                        value={row.category || ''}
+                        placeholder="Category"
+                        onChange={e => handleUpdateRow(idx, { category: e.target.value })}
+                        className="w-full px-2 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 font-medium text-xs outline-none focus:border-emerald-500"
+                      />
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <input
+                        type="text"
+                        value={row.batchNumber || ''}
+                        placeholder="Batch"
+                        onChange={e => handleUpdateRow(idx, { batchNumber: e.target.value.toUpperCase() })}
+                        className="w-24 px-2 py-1 rounded-lg border border-slate-200 bg-white font-mono font-semibold text-slate-800 text-xs uppercase outline-none focus:border-emerald-500"
+                      />
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <CustomDatePicker
+                        mode="expiry"
+                        compact
+                        value={row.expiryDate || ''}
+                        onChange={val => handleUpdateRow(idx, { expiryDate: val || undefined })}
+                        placeholder="MM/YYYY"
+                        className="w-28"
+                      />
+                    </td>
+                    <td className="py-2.5 px-3 text-right">
+                      <input
+                        type="number"
+                        min={0}
+                        value={row.quantity}
+                        onChange={e => handleUpdateRow(idx, { quantity: Math.max(0, parseInt(e.target.value, 10) || 0) })}
+                        className="w-16 text-right px-2 py-1 rounded-lg border border-slate-200 bg-white font-black text-slate-900 text-xs outline-none focus:border-emerald-500"
+                      />
+                    </td>
+                    <td className="py-2.5 px-3 text-right">
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={row.purchasePrice ?? 0}
+                        onChange={e => handleUpdateRow(idx, { purchasePrice: Math.max(0, parseFloat(e.target.value) || 0) })}
+                        className="w-20 text-right px-2 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 font-semibold text-xs outline-none focus:border-emerald-500"
+                      />
+                    </td>
+                    <td className="py-2.5 px-3 text-right">
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={row.mrp ?? 0}
+                        onChange={e => handleUpdateRow(idx, { mrp: Math.max(0, parseFloat(e.target.value) || 0) })}
+                        className="w-20 text-right px-2 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 font-semibold text-xs outline-none focus:border-emerald-500"
+                      />
+                    </td>
+                    <td className="py-2.5 px-3 text-right">
+                      <input
+                        type="number"
+                        min={0}
+                        step="0.01"
+                        value={row.sellingPrice ?? 0}
+                        onChange={e => handleUpdateRow(idx, { sellingPrice: Math.max(0, parseFloat(e.target.value) || 0) })}
+                        className="w-20 text-right px-2 py-1 rounded-lg border border-slate-200 bg-white font-black text-emerald-700 text-xs outline-none focus:border-emerald-500"
+                      />
+                    </td>
+                    <td className="py-2.5 px-3 text-center">
+                      <select
+                        value={normalizeGstRate(row.gstRate)}
+                        onChange={e => handleUpdateRow(idx, { gstRate: normalizeGstRate(e.target.value) })}
+                        className="px-1.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 font-bold text-xs outline-none cursor-pointer focus:border-emerald-500"
+                      >
+                        {ALLOWED_GST_RATES.map(r => (
+                          <option key={r} value={r}>{r}%</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="py-2.5 px-3 text-center">
                       {row.isValid ? (
                         <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
                           Verified
@@ -672,7 +807,7 @@ export default function DistributorCsvImport({ onSuccess }: Props) {
                         </span>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-center">
+                    <td className="py-2.5 px-3 text-center">
                       <button
                         type="button"
                         onClick={() => handleRemoveRow(idx)}
@@ -683,10 +818,18 @@ export default function DistributorCsvImport({ onSuccess }: Props) {
                       </button>
                     </td>
                   </tr>
-                ))}
+                    );
+                  })}
               </tbody>
             </table>
           </div>
+          <PaginationBar
+            totalItems={parsedRows.length}
+            currentPage={csvPage}
+            pageSize={CSV_PAGE_SIZE}
+            onPageChange={setCsvPage}
+            itemLabel="rows"
+          />
         </div>
       )}
     </div>

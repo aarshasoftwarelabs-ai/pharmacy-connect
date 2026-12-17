@@ -197,8 +197,11 @@ export class MedicineService {
              m.image_url as "imageUrl", m.hsn_code as "hsnCode", m.gst_rate as "gstRate",
              m.pack_size as "packSize", m.mfg_date as "mfgDate",
              m.manufacturer, m.expiry_date as "expiryDate", m.created_at as "createdAt", m.updated_at as "updatedAt",
-             (
-               SELECT COALESCE(json_agg(
+             COALESCE(mb_agg.batches, '[]'::json) as batches
+      FROM medicines m
+      LEFT JOIN (
+        SELECT mb.medicine_id,
+               json_agg(
                  json_build_object(
                    'id', mb.id,
                    'batchNumber', mb.batch_number,
@@ -210,11 +213,11 @@ export class MedicineService {
                    'sellingPrice', mb.selling_price,
                    'barcode', mb.barcode
                  ) ORDER BY mb.expiry_date ASC
-               ), '[]'::json)
-               FROM medicine_batches mb
-               WHERE mb.medicine_id = m.id
-             ) as batches
-      FROM medicines m
+               ) as batches
+        FROM medicine_batches mb
+        WHERE mb.pharmacy_id = $1
+        GROUP BY mb.medicine_id
+      ) mb_agg ON mb_agg.medicine_id = m.id
       WHERE m.pharmacy_id = $1
       ORDER BY m.name ASC;
     `;
@@ -709,11 +712,28 @@ export class MedicineService {
     let totalStockAdded = 0;
 
     try {
-      await client.query('BEGIN');
+      const preparedItems: Array<{
+        medName: string;
+        normName: string;
+        genericName: string | null;
+        category: string;
+        strength: string | null;
+        sku: string;
+        barcode: string | null;
+        qty: number;
+        purchasePrice: number;
+        mrp: number;
+        sellingPrice: number;
+        hsnCode: string;
+        gstRate: number;
+        manufacturer: string | null;
+        parsedExpDate: string;
+        batchNo: string;
+      }> = [];
 
+      const tsSuffix = Date.now().toString().slice(-4);
       for (const item of items) {
         if (!item.name || !item.name.trim()) continue;
-
         const medName = item.name.trim();
         const qty = Math.max(0, Number(item.quantity) || 0);
         const purchasePrice = Math.max(0, Number(item.purchasePrice) || 0);
@@ -724,88 +744,211 @@ export class MedicineService {
           : 12;
         const parsedExpDate = item.expiryDate ? parseExpiryDate(item.expiryDate) : parseExpiryDate(null);
         const barcode = item.barcode ? item.barcode.trim() : null;
-        const sku = item.sku ? item.sku.trim() : `SKU-${Date.now().toString().slice(-4)}-${Math.floor(Math.random() * 900 + 100)}`;
+        const sku = item.sku ? item.sku.trim() : `SKU-${tsSuffix}-${Math.floor(Math.random() * 900 + 100)}`;
 
-        // Check if medicine already exists by name
-        const checkRes = await client.query(
-          `SELECT id, current_stock, selling_price, barcode FROM medicines WHERE pharmacy_id = $1 AND LOWER(name) = LOWER($2)`,
-          [pharmacyId, medName]
-        );
-
-        let medicineId: number;
-
-        if (checkRes.rows.length > 0) {
-          // Update existing medicine stock
-          medicineId = checkRes.rows[0].id;
-          await client.query(
-            `UPDATE medicines 
-             SET current_stock = current_stock + $1,
-                 selling_price = COALESCE(NULLIF($2, 0), selling_price),
-                 mrp = COALESCE(NULLIF($3, 0), mrp),
-                 barcode = COALESCE(barcode, $4),
-                 updated_at = CURRENT_TIMESTAMP
-             WHERE id = $5 AND pharmacy_id = $6`,
-            [qty, sellingPrice, mrp, barcode, medicineId, pharmacyId]
-          );
-        } else {
-          // Insert new medicine
-          const insertMedRes = await client.query(
-            `INSERT INTO medicines (
-              pharmacy_id, name, generic_name, category, strength, sku, barcode,
-              current_stock, minimum_stock, mrp, selling_price, hsn_code, gst_rate, manufacturer, expiry_date
-            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 10, $9, $10, $11, $12, $13, $14)
-            RETURNING id`,
-            [
-              pharmacyId,
-              medName,
-              item.genericName || null,
-              item.category || 'Pharmaceutical',
-              item.strength || null,
-              sku,
-              barcode,
-              qty,
-              mrp,
-              sellingPrice,
-              item.hsnCode || '3004',
-              gstRate,
-              item.manufacturer || null,
-              parsedExpDate
-            ]
-          );
-          medicineId = insertMedRes.rows[0].id;
-        }
-
-        // Insert or merge Batch if batchNumber provided
-        if (item.batchNumber && item.batchNumber.trim() && qty > 0) {
-          const batchNo = item.batchNumber.trim();
-
-          await client.query(
-            `INSERT INTO medicine_batches (
-              pharmacy_id, medicine_id, batch_number, expiry_date,
-              quantity, available_quantity, stock, purchase_price, mrp, selling_price, barcode
-            ) VALUES ($1, $2, $3, $4, $5, $5, $5, $6, $7, $8, $9)
-            ON CONFLICT (medicine_id, pharmacy_id, batch_number) DO UPDATE
-            SET quantity = medicine_batches.quantity + EXCLUDED.quantity,
-                available_quantity = medicine_batches.available_quantity + EXCLUDED.available_quantity,
-                stock = COALESCE(medicine_batches.stock, 0) + EXCLUDED.stock,
-                expiry_date = COALESCE(EXCLUDED.expiry_date, medicine_batches.expiry_date),
-                updated_at = CURRENT_TIMESTAMP`,
-            [
-              pharmacyId,
-              medicineId,
-              batchNo,
-              parsedExpDate,
-              qty,
-              purchasePrice,
-              mrp,
-              sellingPrice,
-              barcode
-            ]
-          );
-        }
-
+        preparedItems.push({
+          medName,
+          normName: medName.toLowerCase(),
+          genericName: item.genericName || null,
+          category: item.category || 'Pharmaceutical',
+          strength: item.strength || null,
+          sku,
+          barcode,
+          qty,
+          purchasePrice,
+          mrp,
+          sellingPrice,
+          hsnCode: item.hsnCode || '3004',
+          gstRate,
+          manufacturer: item.manufacturer || null,
+          parsedExpDate,
+          batchNo: item.batchNumber ? item.batchNumber.trim() : '',
+        });
         importedCount++;
         totalStockAdded += qty;
+      }
+
+      if (preparedItems.length === 0) {
+        return {
+          success: true,
+          importedCount: 0,
+          totalStockAdded: 0,
+          message: 'No valid medicines to import.',
+        };
+      }
+
+      await client.query('BEGIN');
+
+      // 1. Pre-load existing medicine IDs for this pharmacy in 1 query
+      const existingRes = await client.query(
+        `SELECT id, LOWER(TRIM(name)) AS norm_name FROM medicines WHERE pharmacy_id = $1`,
+        [pharmacyId]
+      );
+      const medIdByName = new Map<string, number>();
+      for (const row of existingRes.rows) {
+        if (row.norm_name) medIdByName.set(row.norm_name, row.id);
+      }
+
+      // 2. Aggregate medicine updates & new inserts cleanly (no duplicate rows in same batch)
+      const existingAgg = new Map<number, { qty: number; sellingPrice: number; mrp: number; barcode: string | null }>();
+      const newMedMap = new Map<string, typeof preparedItems[0] & { totalQty: number }>();
+
+      for (const p of preparedItems) {
+        const existingId = medIdByName.get(p.normName);
+        if (existingId) {
+          const prev = existingAgg.get(existingId);
+          existingAgg.set(existingId, {
+            qty: (prev?.qty || 0) + p.qty,
+            sellingPrice: p.sellingPrice > 0 ? p.sellingPrice : (prev?.sellingPrice || 0),
+            mrp: p.mrp > 0 ? p.mrp : (prev?.mrp || 0),
+            barcode: p.barcode || prev?.barcode || null,
+          });
+        } else {
+          const prevNew = newMedMap.get(p.normName);
+          if (prevNew) {
+            prevNew.totalQty += p.qty;
+            if (p.sellingPrice > 0) prevNew.sellingPrice = p.sellingPrice;
+            if (p.mrp > 0) prevNew.mrp = p.mrp;
+            if (p.barcode) prevNew.barcode = p.barcode;
+          } else {
+            newMedMap.set(p.normName, { ...p, totalQty: p.qty });
+          }
+        }
+      }
+
+      // 3. Single batch UPDATE for all existing medicines
+      if (existingAgg.size > 0) {
+        const ids: number[] = [];
+        const qtys: number[] = [];
+        const sellings: number[] = [];
+        const mrps: number[] = [];
+        const barcodes: Array<string | null> = [];
+        for (const [id, v] of existingAgg.entries()) {
+          ids.push(id);
+          qtys.push(v.qty);
+          sellings.push(v.sellingPrice);
+          mrps.push(v.mrp);
+          barcodes.push(v.barcode);
+        }
+        await client.query(
+          `UPDATE medicines AS m
+           SET current_stock = COALESCE(m.current_stock, 0) + v.qty,
+               selling_price = COALESCE(NULLIF(v.selling_price, 0), m.selling_price),
+               mrp = COALESCE(NULLIF(v.mrp, 0), m.mrp),
+               barcode = COALESCE(m.barcode, v.barcode),
+               updated_at = CURRENT_TIMESTAMP
+           FROM UNNEST($1::int[], $2::int[], $3::numeric[], $4::numeric[], $5::text[])
+             AS v(id, qty, selling_price, mrp, barcode)
+           WHERE m.id = v.id AND m.pharmacy_id = $6`,
+          [ids, qtys, sellings, mrps, barcodes, pharmacyId]
+        );
+      }
+
+      // 4. Single batch INSERT for all new medicines
+      if (newMedMap.size > 0) {
+        const list = Array.from(newMedMap.values());
+        const insertMedRes = await client.query(
+          `INSERT INTO medicines (
+            pharmacy_id, name, generic_name, category, strength, sku, barcode,
+            current_stock, minimum_stock, mrp, selling_price, hsn_code, gst_rate, manufacturer, expiry_date
+          )
+          SELECT $1, name, generic_name, category, strength, sku, barcode,
+                 qty, 10, mrp, selling_price, hsn_code, gst_rate, manufacturer, expiry_date
+          FROM UNNEST(
+            $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[],
+            $8::int[], $9::numeric[], $10::numeric[], $11::text[], $12::numeric[], $13::text[], $14::date[]
+          ) AS v(name, generic_name, category, strength, sku, barcode, qty, mrp, selling_price, hsn_code, gst_rate, manufacturer, expiry_date)
+          RETURNING id, LOWER(TRIM(name)) AS norm_name`,
+          [
+            pharmacyId,
+            list.map(x => x.medName),
+            list.map(x => x.genericName),
+            list.map(x => x.category),
+            list.map(x => x.strength),
+            list.map(x => x.sku),
+            list.map(x => x.barcode),
+            list.map(x => x.totalQty),
+            list.map(x => x.mrp),
+            list.map(x => x.sellingPrice),
+            list.map(x => x.hsnCode),
+            list.map(x => x.gstRate),
+            list.map(x => x.manufacturer),
+            list.map(x => x.parsedExpDate),
+          ]
+        );
+        for (const row of insertMedRes.rows) {
+          medIdByName.set(row.norm_name, row.id);
+        }
+      }
+
+      // 5. Collapse duplicate (medicineId, batchNo) rows and batch upsert into medicine_batches
+      const batchMap = new Map<string, {
+        medicineId: number;
+        batchNo: string;
+        expiryDate: string;
+        qty: number;
+        purchasePrice: number;
+        mrp: number;
+        sellingPrice: number;
+        barcode: string | null;
+      }>();
+
+      for (const p of preparedItems) {
+        const medicineId = medIdByName.get(p.normName);
+        if (!medicineId || !p.batchNo || p.qty <= 0) continue;
+        const key = `${medicineId}|${p.batchNo}`;
+        const existingBatch = batchMap.get(key);
+        if (existingBatch) {
+          existingBatch.qty += p.qty;
+          existingBatch.purchasePrice = p.purchasePrice;
+          existingBatch.mrp = p.mrp;
+          existingBatch.sellingPrice = p.sellingPrice;
+          existingBatch.expiryDate = p.parsedExpDate;
+          if (p.barcode) existingBatch.barcode = p.barcode;
+        } else {
+          batchMap.set(key, {
+            medicineId,
+            batchNo: p.batchNo,
+            expiryDate: p.parsedExpDate,
+            qty: p.qty,
+            purchasePrice: p.purchasePrice,
+            mrp: p.mrp,
+            sellingPrice: p.sellingPrice,
+            barcode: p.barcode,
+          });
+        }
+      }
+
+      if (batchMap.size > 0) {
+        const batches = Array.from(batchMap.values());
+        await client.query(
+          `INSERT INTO medicine_batches (
+            pharmacy_id, medicine_id, batch_number, expiry_date,
+            quantity, available_quantity, stock, purchase_price, mrp, selling_price, barcode
+          )
+          SELECT $1, medicine_id, batch_number, expiry_date,
+                 qty, qty, qty, purchase_price, mrp, selling_price, barcode
+          FROM UNNEST(
+            $2::int[], $3::text[], $4::date[], $5::int[], $6::numeric[], $7::numeric[], $8::numeric[], $9::text[]
+          ) AS v(medicine_id, batch_number, expiry_date, qty, purchase_price, mrp, selling_price, barcode)
+          ON CONFLICT (medicine_id, pharmacy_id, batch_number) DO UPDATE
+          SET quantity = medicine_batches.quantity + EXCLUDED.quantity,
+              available_quantity = medicine_batches.available_quantity + EXCLUDED.available_quantity,
+              stock = COALESCE(medicine_batches.stock, 0) + EXCLUDED.stock,
+              expiry_date = COALESCE(EXCLUDED.expiry_date, medicine_batches.expiry_date),
+              updated_at = CURRENT_TIMESTAMP`,
+          [
+            pharmacyId,
+            batches.map(b => b.medicineId),
+            batches.map(b => b.batchNo),
+            batches.map(b => b.expiryDate),
+            batches.map(b => b.qty),
+            batches.map(b => b.purchasePrice),
+            batches.map(b => b.mrp),
+            batches.map(b => b.sellingPrice),
+            batches.map(b => b.barcode),
+          ]
+        );
       }
 
       await client.query('COMMIT');

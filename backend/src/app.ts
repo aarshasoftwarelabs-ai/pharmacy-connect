@@ -1,6 +1,7 @@
-import express, { Express, Request, Response } from 'express';
+import express, { Express, Request, Response, NextFunction } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import zlib from 'zlib';
 import routes from './routes';
 import publicLegalPages from './routes/publicLegalPages';
 import adminLicenseRoutes from './routes/adminLicenseRoutes';
@@ -44,6 +45,32 @@ app.use('/api', (req, res, next) => {
 // Body parsing middleware
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: false }));
+
+// Lightweight built-in gzip compression for large JSON payloads (medicines, bills, purchases)
+app.use((req: Request, res: Response, next: NextFunction) => {
+  const acceptEncoding = String(req.headers['accept-encoding'] || '');
+  if (!acceptEncoding.includes('gzip')) {
+    return next();
+  }
+  const origJson = res.json.bind(res);
+  res.json = ((body: any): Response => {
+    if (res.headersSent) return origJson(body);
+    try {
+      const jsonStr = JSON.stringify(body);
+      if (Buffer.byteLength(jsonStr) < 1024) {
+        return origJson(body);
+      }
+      const gz = zlib.gzipSync(jsonStr);
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      return res.send(gz);
+    } catch {
+      return origJson(body);
+    }
+  }) as any;
+  next();
+});
 
 // Root endpoint
 app.get('/', (_req: Request, res: Response) => {

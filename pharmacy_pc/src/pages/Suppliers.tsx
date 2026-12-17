@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useDeferredValue } from 'react';
 import { useOutletContext } from 'react-router-dom';
+import PaginationBar from '../components/ui/PaginationBar';
 import { DashboardOutletContext } from '../services/pharmacyService';
 import { SupplierService, Supplier } from '../services/supplierService';
 import {
@@ -146,6 +147,7 @@ export default function Suppliers() {
   const outletCtx = useOutletContext<DashboardOutletContext | undefined>();
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
   const [isSeeding, setIsSeeding] = useState(false);
@@ -161,8 +163,11 @@ export default function Suppliers() {
   
   // Search & Filters
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [cityFilter, setCityFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'ACTIVE' | 'INACTIVE'>('ALL');
+  const [supplierPage, setSupplierPage] = useState(1);
+  const SUPPLIER_PAGE_SIZE = 50;
   
   // Copy tooltip state
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -246,20 +251,25 @@ export default function Suppliers() {
         return;
       }
 
+      setSaving(true);
+      setError('');
       if (editingId) {
-        await SupplierService.updateSupplier(editingId, formData);
+        const updated = await SupplierService.updateSupplier(editingId, formData);
+        setSuppliers(prev => prev.map(s => (s.id === editingId ? updated : s)));
         setSuccessMsg('Supplier updated successfully');
       } else {
-        await SupplierService.createSupplier(formData);
+        const created = await SupplierService.createSupplier(formData);
+        setSuppliers(prev => [created, ...prev]);
         setSuccessMsg('Supplier added successfully');
       }
       setTimeout(() => setSuccessMsg(''), 3500);
       setShowModal(false);
       setFormData(INITIAL_FORM_STATE);
       setEditingId(null);
-      await fetchSuppliers();
     } catch (err: any) {
       setError(err.message || 'Operation failed');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -306,8 +316,8 @@ export default function Suppliers() {
 
   // Filtered Suppliers
   const filteredSuppliers = useMemo(() => {
+    const q = deferredSearchQuery.toLowerCase().trim();
     return suppliers.filter(s => {
-      const q = searchQuery.toLowerCase().trim();
       const matchQuery = !q ||
         s.supplier_name?.toLowerCase().includes(q) ||
         s.contact_person?.toLowerCase().includes(q) ||
@@ -321,7 +331,16 @@ export default function Suppliers() {
 
       return matchQuery && matchCity && matchStatus;
     });
-  }, [suppliers, searchQuery, cityFilter, statusFilter]);
+  }, [suppliers, deferredSearchQuery, cityFilter, statusFilter]);
+
+  useEffect(() => {
+    setSupplierPage(1);
+  }, [deferredSearchQuery, cityFilter, statusFilter]);
+
+  const paginatedSuppliers = useMemo(() => {
+    const start = (supplierPage - 1) * SUPPLIER_PAGE_SIZE;
+    return filteredSuppliers.slice(start, start + SUPPLIER_PAGE_SIZE);
+  }, [filteredSuppliers, supplierPage]);
 
   // Derived Stats
   const stats = useMemo(() => {
@@ -560,6 +579,7 @@ export default function Suppliers() {
             </button>
           </div>
         ) : (
+          <>
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-slate-200">
               <thead className="bg-slate-50/80">
@@ -573,7 +593,7 @@ export default function Suppliers() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 bg-white">
-                {filteredSuppliers.map(s => {
+                {paginatedSuppliers.map(s => {
                   const brands = s.deals_in_brands ? s.deals_in_brands.split(',').map(b => b.trim()).filter(Boolean) : [];
                   const balanceNum = parseFloat(String(s.current_balance || 0));
 
@@ -752,6 +772,14 @@ export default function Suppliers() {
               </tbody>
             </table>
           </div>
+          <PaginationBar
+            totalItems={filteredSuppliers.length}
+            currentPage={supplierPage}
+            pageSize={SUPPLIER_PAGE_SIZE}
+            onPageChange={setSupplierPage}
+            itemLabel="suppliers"
+          />
+          </>
         )}
       </div>
 
@@ -1215,9 +1243,10 @@ export default function Suppliers() {
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2 bg-gradient-to-r from-pharmacy-600 to-emerald-600 hover:from-pharmacy-700 hover:to-emerald-700 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-500/20 transition-all hover:scale-[1.02]"
+                    disabled={saving}
+                    className="px-5 py-2 bg-gradient-to-r from-pharmacy-600 to-emerald-600 hover:from-pharmacy-700 hover:to-emerald-700 text-white rounded-xl text-xs font-bold shadow-md shadow-emerald-500/20 transition-all hover:scale-[1.02] disabled:opacity-60"
                   >
-                    {editingId ? 'Save Changes' : 'Create Supplier Master'}
+                    {saving ? 'Saving...' : (editingId ? 'Save Changes' : 'Create Supplier Master')}
                   </button>
                 </div>
               </div>
