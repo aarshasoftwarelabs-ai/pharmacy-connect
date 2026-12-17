@@ -10,7 +10,10 @@ export class PurchaseController {
       const pharmacyId = req.user!.pharmacyId;
       const result = await pool.query(
         `SELECT p.*, s.supplier_name, s.gstin as supplier_gstin, s.drug_license_number as supplier_dl, 
-                s.mobile as supplier_mobile, s.city as supplier_city
+                s.mobile as supplier_mobile, s.email as supplier_email, s.city as supplier_city,
+                s.state as supplier_state, s.address as supplier_address,
+                s.bank_name as supplier_bank, s.account_number as supplier_account,
+                s.ifsc_code as supplier_ifsc, s.upi_id as supplier_upi
          FROM purchase_invoices p
          JOIN suppliers s ON p.supplier_id = s.id
          WHERE p.pharmacy_id = $1 
@@ -31,8 +34,10 @@ export class PurchaseController {
       
       const result = await pool.query(
         `SELECT p.*, s.supplier_name, s.gstin as supplier_gstin, s.drug_license_number as supplier_dl,
-                s.mobile as supplier_mobile, s.city as supplier_city, s.address as supplier_address,
-                s.bank_name as supplier_bank, s.account_number as supplier_account, s.ifsc_code as supplier_ifsc
+                s.mobile as supplier_mobile, s.email as supplier_email, s.city as supplier_city,
+                s.state as supplier_state, s.address as supplier_address,
+                s.bank_name as supplier_bank, s.account_number as supplier_account,
+                s.ifsc_code as supplier_ifsc, s.upi_id as supplier_upi
          FROM purchase_invoices p
          JOIN suppliers s ON p.supplier_id = s.id
          WHERE p.id = $1 AND p.pharmacy_id = $2`,
@@ -260,7 +265,10 @@ export class PurchaseController {
         // Insert purchase item
         const parsedItemTotal = parseFloat(item.total_amount);
         const itemTotal = Number.isFinite(parsedItemTotal) ? parsedItemTotal : (pPrice * itemQty);
-        const itemGst = normalizeGstRate(item.gst_rate);
+        const parsedRawGst = Number(item.gst_rate);
+        const itemGst = Number.isFinite(parsedRawGst) && [0, 5, 12, 18, 28].includes(parsedRawGst)
+          ? parsedRawGst
+          : normalizeGstRate(item.gst_rate);
         await client.query(
           `INSERT INTO purchase_items (
             purchase_invoice_id, medicine_id, batch_id, batch_number, expiry_date,
@@ -333,11 +341,23 @@ Transcribe ONLY the exact text and numbers visibly printed on this bill image an
 {
   "is_valid_bill": boolean,
   "supplier_name": "string or null",
+  "supplier_gstin": "string or null",
+  "supplier_dl": "string or null",
+  "supplier_phone": "string or null",
+  "supplier_email": "string or null",
+  "supplier_address": "string or null",
+  "place_of_supply": "string or null",
   "invoice_number": "string or null",
   "invoice_date": "YYYY-MM-DD or null",
+  "invoice_discount": number,
+  "bank_name": "string or null",
+  "bank_account": "string or null",
+  "ifsc_code": "string or null",
+  "upi_id": "string or null",
   "items": [
     {
       "medicine_name": "exact product/medicine name as printed on the line item",
+      "hsn_code": "string or null",
       "batch_number": "exact batch/lot number as printed or null",
       "expiry_date": "YYYY-MM-DD or null",
       "quantity": number,
@@ -346,28 +366,35 @@ Transcribe ONLY the exact text and numbers visibly printed on this bill image an
       "mrp": number,
       "discount": number,
       "gst_rate": number or null,
-      "hsn_code": "string or null",
+      "cgst_amount": number,
+      "sgst_amount": number,
+      "igst_amount": number,
       "line_total": number or null
     }
   ]
 }
 
-STRICT ANTI-HALLUCINATION RULES:
-1. Extract ONLY fields and line items visibly printed on the bill. NEVER invent, guess, autocomplete, or add extra items, medicines, batches, rates, discounts, or taxes that are not printed.
-2. Preserve "medicine_name" and "batch_number" verbatim as printed on the invoice row (keep exact spelling/strength/pack suffix shown; do NOT correct or substitute names).
-3. If a string/date field ("supplier_name", "invoice_number", "invoice_date", "batch_number", "expiry_date", "hsn_code") is missing or unreadable, return null. Never return "DEFAULT" or placeholder values.
-4. For "expiry_date": convert printed MM/YY or MM-YYYY or Mon-YY to "YYYY-MM-01" (for example "08/27" -> "2027-08-01"). If not printed or unreadable, return null.
-5. For numbers ("quantity", "free_quantity", "purchase_price", "mrp", "discount"): extract the exact printed numeric value. If absent/blank, return 0. Do NOT default quantity to 1, and do NOT copy purchase_price into mrp when mrp is blank. If qty is written like "10+1", set quantity=10 and free_quantity=1.
-6. For "gst_rate": extract the total GST percentage printed for that row (if CGST% + SGST% are shown separately, sum them; if IGST% is shown, use it). If no GST percentage is printed on the row, return null.
-7. Set "is_valid_bill" to false if the image is NOT a purchase invoice/bill (e.g., blank page, random photo, selfie).`;
+STRICT ANTI-HALLUCINATION & INDIAN INVOICE RULES:
+1. Extract ONLY fields and line items visibly printed on the bill. NEVER invent, guess, or add extra items or batches that are not printed.
+2. Preserve "medicine_name" and "batch_number" verbatim as printed on the invoice row (extract ALL rows, never skip the last row).
+3. Indian invoice dates are DD-MM-YYYY or DD/MM/YYYY! Convert carefully to YYYY-MM-DD (e.g., "06-02-2026" is 6th Feb 2026 -> "2026-02-06", NEVER swap month & day).
+4. If a string/date field is missing or unreadable, return null. Never return "DEFAULT" or placeholder text.
+5. For "expiry_date": convert printed MM/YY or MM-YYYY or Mon-YY to "YYYY-MM-01" (e.g., "06/28" -> "2028-06-01"). Return null if missing.
+6. CRITICAL QTY RULE: Extract printed "Qty" / "quantity" and "Free" / "free_quantity" separately (if written "10+1", quantity=10 and free_quantity=1). If the invoice table has NO separate Qty column (only Rate, Free, CGST/SGST, Total), compute billed integer quantity from (line_total - tax_amount) / purchase_price rounded to the nearest integer >= 1 (e.g., Rate 120, CGST 5.88, SGST 5.88, Total 246.75 -> taxable ~235 -> quantity=2; Rate 80, Total 252 -> taxable 240 -> quantity=3).
+7. CRITICAL GST RULE (PERCENTAGE vs RUPEE AMOUNT):
+   - NEVER put rupee tax amounts (like 5.88, 11.76, 13.20, 26.40) into "gst_rate"!
+   - Put rupee CGST/SGST/IGST column amounts into "cgst_amount", "sgst_amount", "igst_amount".
+   - Put ONLY the GST percentage slab (0, 5, 12, 18, or 28) into "gst_rate". If only rupee tax amounts and line_total are printed without a % column, derive gst_rate = nearest standard slab of ((cgst_amount + sgst_amount + igst_amount) / (line_total - tax)) * 100 (e.g., 11.76/235 -> 5; 26.40/220 -> 12; 12.00/240 -> 5).
+8. Extract seller/supplier details (from the top issuer header, NOT "Bill To" buyer): GSTIN, DL No, Phone, Email, Address, Bank Details, UPI ID, Place of Supply, and bottom summary Discount as "invoice_discount" (0 if none).
+9. Set "is_valid_bill" to false ONLY if the image is clearly not an invoice/bill.`;
 
       let result;
       let lastError;
-      const PER_MODEL_TIMEOUT_MS = 15000;
+      const PER_MODEL_TIMEOUT_MS = 12000;
       const modelCandidates: Array<{ name: string; disableThinking: boolean }> = [
-        { name: 'gemini-3-flash-preview', disableThinking: true },
         { name: 'gemini-3.5-flash-lite', disableThinking: false },
         { name: 'gemini-flash-lite-latest', disableThinking: false },
+        { name: 'gemini-3-flash-preview', disableThinking: true },
         { name: 'gemini-flash-latest', disableThinking: true },
       ];
 
@@ -421,31 +448,82 @@ STRICT ANTI-HALLUCINATION RULES:
       }
 
       const rawItems = Array.isArray(parsedData?.items) ? parsedData.items : [];
+      const STANDARD_GST_SLABS = [0, 5, 12, 18, 28];
+      const strOrNull = (v: any) => (v && String(v).trim() && String(v).trim().toLowerCase() !== 'null' ? String(v).trim() : null);
+      const nonNegNum = (v: any) => (Number.isFinite(Number(v)) ? Math.max(0, Number(v)) : 0);
+
       const sanitizedData = {
-        supplier_name: parsedData?.supplier_name ? String(parsedData.supplier_name).trim() : null,
-        invoice_number: parsedData?.invoice_number ? String(parsedData.invoice_number).trim() : null,
-        invoice_date: parsedData?.invoice_date ? String(parsedData.invoice_date).trim() : null,
+        supplier_name: strOrNull(parsedData?.supplier_name),
+        supplier_gstin: strOrNull(parsedData?.supplier_gstin),
+        supplier_dl: strOrNull(parsedData?.supplier_dl),
+        supplier_phone: strOrNull(parsedData?.supplier_phone),
+        supplier_email: strOrNull(parsedData?.supplier_email),
+        supplier_address: strOrNull(parsedData?.supplier_address),
+        place_of_supply: strOrNull(parsedData?.place_of_supply),
+        invoice_number: strOrNull(parsedData?.invoice_number),
+        invoice_date: strOrNull(parsedData?.invoice_date),
+        invoice_discount: nonNegNum(parsedData?.invoice_discount),
+        bank_name: strOrNull(parsedData?.bank_name),
+        bank_account: strOrNull(parsedData?.bank_account),
+        ifsc_code: strOrNull(parsedData?.ifsc_code),
+        upi_id: strOrNull(parsedData?.upi_id),
         items: rawItems
           .filter((item: any) => item && typeof item.medicine_name === 'string' && item.medicine_name.trim().length > 0)
-          .map((item: any) => ({
-            medicine_name: String(item.medicine_name).trim(),
-            batch_number: item.batch_number ? String(item.batch_number).trim() : null,
-            expiry_date: item.expiry_date ? String(item.expiry_date).trim() : null,
-            quantity: Number.isFinite(Number(item.quantity)) ? Math.max(0, Number(item.quantity)) : 0,
-            free_quantity: Number.isFinite(Number(item.free_quantity)) ? Math.max(0, Number(item.free_quantity)) : 0,
-            purchase_price: Number.isFinite(Number(item.purchase_price)) ? Math.max(0, Number(item.purchase_price)) : 0,
-            mrp: Number.isFinite(Number(item.mrp)) ? Math.max(0, Number(item.mrp)) : 0,
-            discount: Number.isFinite(Number(item.discount)) ? Math.max(0, Number(item.discount)) : 0,
-            gst_rate:
-              item.gst_rate !== null && item.gst_rate !== undefined && Number.isFinite(Number(item.gst_rate))
-                ? Math.max(0, Number(item.gst_rate))
-                : null,
-            hsn_code: item.hsn_code ? String(item.hsn_code).trim() : null,
-            line_total:
+          .map((item: any) => {
+            const pPrice = nonNegNum(item.purchase_price);
+            const cgstAmt = nonNegNum(item.cgst_amount);
+            const sgstAmt = nonNegNum(item.sgst_amount);
+            const igstAmt = nonNegNum(item.igst_amount);
+            const taxSum = +(cgstAmt + sgstAmt + igstAmt).toFixed(2);
+            const lineTotal =
               item.line_total !== null && item.line_total !== undefined && Number.isFinite(Number(item.line_total))
                 ? Math.max(0, Number(item.line_total))
-                : null,
-          })),
+                : null;
+
+            let qty = nonNegNum(item.quantity);
+            // Rescue missing Qty when invoice omitted a Qty column but printed Rate & Total
+            if (qty === 0 && pPrice > 0 && lineTotal !== null && lineTotal > taxSum) {
+              const taxableBase = lineTotal - taxSum;
+              const derivedQty = Math.round(taxableBase / pPrice);
+              if (derivedQty >= 1) {
+                qty = derivedQty;
+              }
+            }
+
+            let gstRate: number | null =
+              item.gst_rate !== null && item.gst_rate !== undefined && Number.isFinite(Number(item.gst_rate))
+                ? Math.max(0, Number(item.gst_rate))
+                : null;
+
+            // Prevent rupee tax amounts (e.g. 11.76, 26.40) from polluting gst_rate %
+            if (taxSum > 0 && lineTotal !== null && lineTotal > taxSum) {
+              const taxableBase = lineTotal - taxSum;
+              const pctFromAmount = (taxSum / taxableBase) * 100;
+              const nearestSlab = STANDARD_GST_SLABS.reduce((best, slab) =>
+                Math.abs(slab - pctFromAmount) < Math.abs(best - pctFromAmount) ? slab : best
+              , STANDARD_GST_SLABS[0]);
+              if (gstRate === null || (!STANDARD_GST_SLABS.includes(gstRate) && Math.abs(nearestSlab - pctFromAmount) <= 1.5)) {
+                gstRate = nearestSlab;
+              }
+            }
+
+            return {
+              medicine_name: String(item.medicine_name).trim(),
+              batch_number: strOrNull(item.batch_number),
+              expiry_date: strOrNull(item.expiry_date),
+              quantity: qty,
+              free_quantity: nonNegNum(item.free_quantity),
+              purchase_price: pPrice,
+              mrp: nonNegNum(item.mrp),
+              discount: nonNegNum(item.discount),
+              gst_rate: gstRate,
+              cgst_amount: cgstAmt,
+              sgst_amount: sgstAmt,
+              igst_amount: igstAmt,
+              hsn_code: strOrNull(item.hsn_code),
+              line_total: lineTotal,
+            };
+          }),
       };
 
       return res.json({ success: true, data: sanitizedData });

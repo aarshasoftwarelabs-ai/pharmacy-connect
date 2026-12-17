@@ -32,6 +32,46 @@ interface PurchaseItem {
   hsn_code?: string;
 }
 
+function recalculatePurchaseItem(item: PurchaseItem, isInterstate = false): PurchaseItem {
+  const gross = item.purchase_price * item.quantity;
+  const discVal = (gross * (item.discount || 0)) / 100;
+  const taxable = +(gross - discVal).toFixed(2);
+  const taxVal = +((taxable * (item.gst_rate || 0)) / 100).toFixed(2);
+  return {
+    ...item,
+    taxable_amount: taxable,
+    cgst_amount: isInterstate ? 0 : +(taxVal / 2).toFixed(2),
+    sgst_amount: isInterstate ? 0 : +(taxVal / 2).toFixed(2),
+    igst_amount: isInterstate ? taxVal : 0,
+    total_amount: +(taxable + taxVal).toFixed(2),
+  };
+}
+
+function amountInWordsINR(num: number): string {
+  const rounded = Math.round(Math.max(0, num || 0));
+  if (rounded === 0) return 'Zero Rupees Only';
+  const ones = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten',
+    'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+  const tens = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+  const twoDigits = (n: number) => (n < 20 ? ones[n] : `${tens[Math.floor(n / 10)]}${n % 10 ? ' ' + ones[n % 10] : ''}`);
+  const threeDigits = (n: number) => {
+    const h = Math.floor(n / 100);
+    const r = n % 100;
+    return `${h ? ones[h] + ' Hundred' : ''}${h && r ? ' ' : ''}${r ? twoDigits(r) : ''}`;
+  };
+  let n = rounded;
+  const crore = Math.floor(n / 10000000); n %= 10000000;
+  const lakh = Math.floor(n / 100000); n %= 100000;
+  const thousand = Math.floor(n / 1000); n %= 1000;
+  const rest = n;
+  const parts: string[] = [];
+  if (crore) parts.push(`${twoDigits(crore)} Crore`);
+  if (lakh) parts.push(`${twoDigits(lakh)} Lakh`);
+  if (thousand) parts.push(`${twoDigits(thousand)} Thousand`);
+  if (rest) parts.push(threeDigits(rest));
+  return `${parts.join(' ')} Rupees Only`;
+}
+
 export default function Purchases() {
   const [purchases, setPurchases] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -58,6 +98,8 @@ export default function Purchases() {
   const [invoiceNumber, setInvoiceNumber] = useState('');
   const [invoiceDate, setInvoiceDate] = useState(new Date().toISOString().split('T')[0]);
   const [dueDate, setDueDate] = useState('');
+  const [placeOfSupply, setPlaceOfSupply] = useState('');
+  const [invoiceDiscount, setInvoiceDiscount] = useState<number>(0);
   const [paidAmount, setPaidAmount] = useState<number>(0);
   const [notes, setNotes] = useState('');
   const [items, setItems] = useState<PurchaseItem[]>([]);
@@ -65,6 +107,7 @@ export default function Purchases() {
   // Item Input Form State
   const [selMed, setSelMed] = useState('');
   const [medName, setMedName] = useState('');
+  const [hsnCode, setHsnCode] = useState('');
   const [batch, setBatch] = useState('');
   const [expiry, setExpiry] = useState('');
   const [qty, setQty] = useState<number>(0);
@@ -77,6 +120,8 @@ export default function Purchases() {
   // AI Scanning state
   const [scanning, setScanning] = useState(false);
   const [scannedSupplierName, setScannedSupplierName] = useState<string | null>(null);
+  const [scannedSupplierMeta, setScannedSupplierMeta] = useState<any | null>(null);
+  const [quickAddingSupplier, setQuickAddingSupplier] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const fetchInitial = async () => {
@@ -128,9 +173,11 @@ export default function Purchases() {
   }, [suppliers, supplierId]);
 
   const isInterstate = useMemo(() => {
+    const pos = placeOfSupply.trim().toLowerCase();
     const supState = selectedSupplierObj?.state ? String(selectedSupplierObj.state).trim().toLowerCase() : '';
-    return Boolean(pharmacyState && supState && pharmacyState !== supState);
-  }, [pharmacyState, selectedSupplierObj]);
+    const compareState = pos || supState;
+    return Boolean(pharmacyState && compareState && !compareState.includes(pharmacyState) && !pharmacyState.includes(compareState));
+  }, [pharmacyState, placeOfSupply, selectedSupplierObj]);
 
   // Auto-calculate Due Date when Supplier or Invoice Date changes
   useEffect(() => {
@@ -145,30 +192,48 @@ export default function Purchases() {
   // Invoice Financial Totals (Real-time)
   const invoiceFinancials = useMemo(() => {
     let subtotal = 0;
-    let totalDiscount = 0;
-    let taxableAmount = 0;
+    let totalItemDiscount = 0;
+    let itemsTaxable = 0;
     let totalTax = 0;
+    let sumCgst = 0;
+    let sumSgst = 0;
+    let sumIgst = 0;
     let totalQtyCount = 0;
 
     items.forEach(it => {
       const gross = it.purchase_price * it.quantity;
       const disc = (gross * it.discount) / 100;
       const taxable = gross - disc;
-      const tax = (taxable * it.gst_rate) / 100;
+      const rowTax = (it.cgst_amount || 0) + (it.sgst_amount || 0) + (it.igst_amount || 0);
+      const effectiveRowTax = rowTax > 0 ? rowTax : (taxable * it.gst_rate) / 100;
 
       subtotal += gross;
-      totalDiscount += disc;
-      taxableAmount += taxable;
-      totalTax += tax;
+      totalItemDiscount += disc;
+      itemsTaxable += taxable;
+      totalTax += effectiveRowTax;
+      if (it.cgst_amount || it.sgst_amount || it.igst_amount) {
+        sumCgst += it.cgst_amount || 0;
+        sumSgst += it.sgst_amount || 0;
+        sumIgst += it.igst_amount || 0;
+      } else {
+        if (isInterstate) sumIgst += effectiveRowTax;
+        else {
+          sumCgst += effectiveRowTax / 2;
+          sumSgst += effectiveRowTax / 2;
+        }
+      }
       totalQtyCount += (it.quantity + it.free_quantity);
     });
 
+    const extraDisc = Math.max(0, Number(invoiceDiscount) || 0);
+    const totalDiscount = totalItemDiscount + extraDisc;
+    const taxableAmount = Math.max(0, itemsTaxable - extraDisc);
     const rawGrandTotal = taxableAmount + totalTax;
     const roundedGrandTotal = Math.round(rawGrandTotal);
     const roundOff = +(roundedGrandTotal - rawGrandTotal).toFixed(2);
-    const cgstAmount = isInterstate ? 0 : +(totalTax / 2).toFixed(2);
-    const sgstAmount = isInterstate ? 0 : +(totalTax / 2).toFixed(2);
-    const igstAmount = isInterstate ? +totalTax.toFixed(2) : 0;
+    const cgstAmount = isInterstate ? 0 : +sumCgst.toFixed(2);
+    const sgstAmount = isInterstate ? 0 : +sumSgst.toFixed(2);
+    const igstAmount = isInterstate ? +totalTax.toFixed(2) : +sumIgst.toFixed(2);
     const balance = Math.max(0, +(roundedGrandTotal - (paidAmount || 0)).toFixed(2));
     const status = balance <= 0 ? 'PAID' : ((paidAmount || 0) > 0 ? 'PARTIAL' : 'PENDING');
 
@@ -186,7 +251,7 @@ export default function Purchases() {
       status,
       totalQtyCount
     };
-  }, [items, paidAmount, isInterstate]);
+  }, [items, paidAmount, invoiceDiscount, isInterstate]);
 
   // Summary Metrics for top cards
   const stats = useMemo(() => {
@@ -224,11 +289,14 @@ export default function Purchases() {
     setInvoiceNumber('');
     setInvoiceDate(new Date().toISOString().split('T')[0]);
     setDueDate('');
+    setPlaceOfSupply('');
+    setInvoiceDiscount(0);
     setPaidAmount(0);
     setNotes('');
     setItems([]);
     setSelMed('');
     setMedName('');
+    setHsnCode('');
     setBatch('');
     setExpiry('');
     setQty(0);
@@ -238,6 +306,7 @@ export default function Purchases() {
     setGstRate(DEFAULT_GST_RATE);
     setItemDiscount(0);
     setScannedSupplierName(null);
+    setScannedSupplierMeta(null);
   };
 
   const handleOpenAdd = () => {
@@ -277,13 +346,7 @@ export default function Purchases() {
       return;
     }
 
-    const gross = price * qty;
-    const discAmount = (gross * itemDiscount) / 100;
-    const taxable = gross - discAmount;
-    const taxAmount = (taxable * gstRate) / 100;
-    const lineTotal = +(taxable + taxAmount).toFixed(2);
-
-    const newItem: PurchaseItem = {
+    const newItem: PurchaseItem = recalculatePurchaseItem({
       medicine_id: selMed || '',
       medicine_name: finalMedName,
       batch_number: batch.toUpperCase().trim(),
@@ -295,18 +358,20 @@ export default function Purchases() {
       selling_price: Number(mrp) || Number(price),
       discount: Number(itemDiscount) || 0,
       gst_rate: Number(gstRate),
-      taxable_amount: +taxable.toFixed(2),
-      cgst_amount: +(taxAmount / 2).toFixed(2),
-      sgst_amount: +(taxAmount / 2).toFixed(2),
+      hsn_code: hsnCode.trim(),
+      taxable_amount: 0,
+      cgst_amount: 0,
+      sgst_amount: 0,
       igst_amount: 0,
-      total_amount: lineTotal
-    };
+      total_amount: 0
+    }, isInterstate);
 
     setItems([...items, newItem]);
 
     // Reset item inputs
     setSelMed('');
     setMedName('');
+    setHsnCode('');
     setBatch('');
     setExpiry('');
     setQty(0);
@@ -390,6 +455,21 @@ export default function Purchases() {
       resetForm();
 
       const rawSupplier = data?.supplier_name ? String(data.supplier_name).trim() : '';
+      const supplierDetails = rawSupplier
+        ? {
+            name: rawSupplier,
+            gstin: data?.supplier_gstin || null,
+            dl: data?.supplier_dl || null,
+            phone: data?.supplier_phone || null,
+            email: data?.supplier_email || null,
+            address: data?.supplier_address || null,
+            bank: data?.bank_name || null,
+            account: data?.bank_account || null,
+            ifsc: data?.ifsc_code || null,
+            upi: data?.upi_id || null,
+          }
+        : null;
+
       if (rawSupplier) {
         const qSup = rawSupplier.toLowerCase();
         const exactSup = suppliers.find(s => (s.supplier_name || '').trim().toLowerCase() === qSup);
@@ -399,17 +479,28 @@ export default function Purchases() {
         if (partialMatches.length === 1) {
           setSupplierId(partialMatches[0].id.toString());
           setScannedSupplierName(null);
+          setScannedSupplierMeta(null);
         } else {
           setScannedSupplierName(rawSupplier);
+          setScannedSupplierMeta(supplierDetails);
         }
       } else {
         setScannedSupplierName(null);
+        setScannedSupplierMeta(null);
       }
 
+      setPlaceOfSupply(data?.place_of_supply ? String(data.place_of_supply).trim() : '');
+      setInvoiceDiscount(
+        Number.isFinite(Number(data?.invoice_discount)) ? Math.max(0, Number(data.invoice_discount)) : 0
+      );
       setInvoiceNumber(data?.invoice_number ? String(data.invoice_number).trim() : '');
       setInvoiceDate(data?.invoice_date ? String(data.invoice_date).trim() : '');
 
       const rawItems = Array.isArray(data?.items) ? data.items : [];
+      const scannedPos = data?.place_of_supply ? String(data.place_of_supply).trim().toLowerCase() : '';
+      const scannedInterstate = Boolean(
+        pharmacyState && scannedPos && !scannedPos.includes(pharmacyState) && !pharmacyState.includes(scannedPos)
+      );
       const newItems: PurchaseItem[] = rawItems
         .map((item: any): PurchaseItem | null => {
           const rawName = String(item?.medicine_name || '').trim();
@@ -429,8 +520,20 @@ export default function Purchases() {
           const disc = Number.isFinite(Number(item?.discount)) ? Math.max(0, Number(item.discount)) : 0;
           const gross = p * q;
           const discVal = (gross * disc) / 100;
-          const taxable = gross - discVal;
-          const taxVal = (taxable * gst) / 100;
+          const taxable = +(gross - discVal).toFixed(2);
+
+          const rawCgst = Number.isFinite(Number(item?.cgst_amount)) ? Math.max(0, Number(item.cgst_amount)) : 0;
+          const rawSgst = Number.isFinite(Number(item?.sgst_amount)) ? Math.max(0, Number(item.sgst_amount)) : 0;
+          const rawIgst = Number.isFinite(Number(item?.igst_amount)) ? Math.max(0, Number(item.igst_amount)) : 0;
+          const hasExplicitTax = rawCgst > 0 || rawSgst > 0 || rawIgst > 0;
+          const calcTax = +((taxable * gst) / 100).toFixed(2);
+          const cgstAmt = hasExplicitTax ? rawCgst : (scannedInterstate ? 0 : +(calcTax / 2).toFixed(2));
+          const sgstAmt = hasExplicitTax ? rawSgst : (scannedInterstate ? 0 : +(calcTax / 2).toFixed(2));
+          const igstAmt = hasExplicitTax ? rawIgst : (scannedInterstate ? calcTax : 0);
+          const printedLineTotal =
+            item?.line_total !== null && item?.line_total !== undefined && Number.isFinite(Number(item.line_total))
+              ? Math.max(0, Number(item.line_total))
+              : +(taxable + cgstAmt + sgstAmt + igstAmt).toFixed(2);
 
           return {
             medicine_id: matchedMed ? matchedMed.id : '',
@@ -445,11 +548,11 @@ export default function Purchases() {
             discount: disc,
             gst_rate: gst,
             hsn_code: item?.hsn_code ? String(item.hsn_code).trim() : '',
-            taxable_amount: +taxable.toFixed(2),
-            cgst_amount: +(taxVal / 2).toFixed(2),
-            sgst_amount: +(taxVal / 2).toFixed(2),
-            igst_amount: 0,
-            total_amount: +(taxable + taxVal).toFixed(2),
+            taxable_amount: taxable,
+            cgst_amount: cgstAmt,
+            sgst_amount: sgstAmt,
+            igst_amount: igstAmt,
+            total_amount: printedLineTotal,
           };
         })
         .filter((it: PurchaseItem | null): it is PurchaseItem => it !== null);
@@ -458,7 +561,7 @@ export default function Purchases() {
       setShowModal(true);
       setSuccessMsg(
         newItems.length > 0
-          ? '✅ AI scan completed! Exact bill details extracted — verify and click Save Invoice.'
+          ? '✅ AI scan completed! Exact bill details extracted — verify and click Save & Update Stock.'
           : 'ℹ️ AI scan completed, but no line items were detected on the uploaded bill.'
       );
       setTimeout(() => setSuccessMsg(''), 4000);
@@ -467,6 +570,42 @@ export default function Purchases() {
     } finally {
       setScanning(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleQuickAddScannedSupplier = async () => {
+    if (!scannedSupplierMeta?.name) return;
+    try {
+      setQuickAddingSupplier(true);
+      setError('');
+      const created = await SupplierService.createSupplier({
+        supplier_name: scannedSupplierMeta.name,
+        gstin: scannedSupplierMeta.gstin || null,
+        drug_license_number: scannedSupplierMeta.dl || null,
+        mobile: scannedSupplierMeta.phone || null,
+        email: scannedSupplierMeta.email || null,
+        address: scannedSupplierMeta.address || null,
+        state: placeOfSupply || null,
+        bank_name: scannedSupplierMeta.bank || null,
+        account_number: scannedSupplierMeta.account || null,
+        ifsc_code: scannedSupplierMeta.ifsc || null,
+        upi_id: scannedSupplierMeta.upi || null,
+        status: 'ACTIVE',
+      });
+      const updatedSuppliers = await SupplierService.getSuppliers();
+      const activeList = (updatedSuppliers || []).filter((s: any) => s.status === 'ACTIVE');
+      setSuppliers(activeList);
+      if (created?.id) {
+        setSupplierId(created.id.toString());
+      }
+      setScannedSupplierName(null);
+      setScannedSupplierMeta(null);
+      setSuccessMsg(`✅ Supplier "${created?.supplier_name || scannedSupplierMeta.name}" added and selected!`);
+      setTimeout(() => setSuccessMsg(''), 3500);
+    } catch (err: any) {
+      setError(err.message || 'Failed to quick-add supplier');
+    } finally {
+      setQuickAddingSupplier(false);
     }
   };
 
@@ -1109,16 +1248,37 @@ export default function Purchases() {
                 </div>
               )}
               {scannedSupplierName && !supplierId && (
-                <div className="px-4 py-3 bg-amber-50 border border-amber-200 rounded-2xl text-xs text-amber-800 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
-                  <span>
-                    Scanned Supplier on Bill: <strong className="font-bold">{scannedSupplierName}</strong> — not found in your saved suppliers. Please select a supplier manually.
-                  </span>
+                <div className="px-4 py-3 bg-amber-50 border border-amber-200 rounded-2xl text-xs text-amber-800 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-start gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+                    <div>
+                      <span>
+                        Scanned Supplier on Bill: <strong className="font-bold">{scannedSupplierName}</strong> — not found in your saved suppliers. Select manually or quick-add from bill.
+                      </span>
+                      {(scannedSupplierMeta?.gstin || scannedSupplierMeta?.dl || scannedSupplierMeta?.phone) && (
+                        <div className="text-[11px] text-amber-700 mt-0.5 font-mono flex flex-wrap gap-2">
+                          {scannedSupplierMeta?.gstin && <span>GSTIN: {scannedSupplierMeta.gstin}</span>}
+                          {scannedSupplierMeta?.dl && <span>DL: {scannedSupplierMeta.dl}</span>}
+                          {scannedSupplierMeta?.phone && <span>Phone: {scannedSupplierMeta.phone}</span>}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  {scannedSupplierMeta && (
+                    <button
+                      type="button"
+                      disabled={quickAddingSupplier}
+                      onClick={handleQuickAddScannedSupplier}
+                      className="px-3 py-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold transition-colors disabled:opacity-60 shrink-0"
+                    >
+                      {quickAddingSupplier ? 'Adding...' : '+ Quick Add Supplier'}
+                    </button>
+                  )}
                 </div>
               )}
               {/* Section 1: Supplier & Invoice Metadata */}
               <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200/80 space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
                   {/* Supplier selector */}
                   <div className="md:col-span-2">
                     <label className="block text-xs font-bold text-slate-700 mb-1">
@@ -1180,6 +1340,18 @@ export default function Purchases() {
                       className="w-full"
                     />
                   </div>
+
+                  {/* Place of Supply */}
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700 mb-1">Place of Supply</label>
+                    <input
+                      type="text"
+                      placeholder="e.g. Gujarat / Delhi"
+                      className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold bg-white focus:ring-2 focus:ring-pharmacy-500 outline-none"
+                      value={placeOfSupply}
+                      onChange={e => setPlaceOfSupply(e.target.value)}
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -1230,9 +1402,10 @@ export default function Purchases() {
                   <div className="md:col-span-2">
                     <label className="block text-xs font-bold text-slate-700 mb-1">Expiry Date</label>
                     <CustomDatePicker
+                      mode="expiry"
                       value={expiry}
                       onChange={setExpiry}
-                      placeholder="dd-mm-yyyy"
+                      placeholder="MM/YYYY"
                       className="w-full"
                     />
                   </div>
@@ -1346,6 +1519,17 @@ export default function Purchases() {
                         className="w-16 border border-slate-300 rounded-lg px-2 py-1 bg-white outline-none"
                       />
                     </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-bold text-slate-600">HSN:</span>
+                      <input
+                        type="text"
+                        placeholder="3004"
+                        value={hsnCode}
+                        onChange={e => setHsnCode(e.target.value.toUpperCase())}
+                        className="w-20 font-mono border border-slate-300 rounded-lg px-2 py-1 bg-white outline-none"
+                      />
+                    </div>
                   </div>
 
                   <button
@@ -1361,34 +1545,61 @@ export default function Purchases() {
 
               {/* Section 3: Added Items Table */}
               {items.length > 0 ? (
-                <div className="border border-slate-200 rounded-2xl overflow-hidden shadow-sm bg-white">
+                <div className="border border-slate-200 rounded-2xl overflow-x-auto shadow-sm bg-white">
                   <table className="w-full text-xs">
                     <thead className="bg-slate-50 border-b border-slate-200">
                       <tr>
-                        <th className="text-left px-4 py-3 font-bold text-slate-600 uppercase">Medicine Name</th>
-                        <th className="text-left px-4 py-3 font-bold text-slate-600 uppercase">Batch</th>
-                        <th className="text-left px-4 py-3 font-bold text-slate-600 uppercase">Expiry</th>
-                        <th className="text-right px-4 py-3 font-bold text-slate-600 uppercase">Qty + Free</th>
-                        <th className="text-right px-4 py-3 font-bold text-slate-600 uppercase">Rate (₹)</th>
-                        <th className="text-right px-4 py-3 font-bold text-slate-600 uppercase">GST %</th>
-                        <th className="text-right px-4 py-3 font-bold text-slate-600 uppercase">Total (₹)</th>
-                        <th className="text-center px-4 py-3 font-bold text-slate-600 uppercase">Action</th>
+                        <th className="text-left px-3 py-3 font-bold text-slate-600 uppercase">#</th>
+                        <th className="text-left px-3 py-3 font-bold text-slate-600 uppercase">Medicine Name / MRP / HSN</th>
+                        <th className="text-left px-3 py-3 font-bold text-slate-600 uppercase">Batch</th>
+                        <th className="text-left px-3 py-3 font-bold text-slate-600 uppercase">Expiry</th>
+                        <th className="text-right px-3 py-3 font-bold text-slate-600 uppercase">Qty</th>
+                        <th className="text-right px-3 py-3 font-bold text-slate-600 uppercase">Free</th>
+                        <th className="text-right px-3 py-3 font-bold text-slate-600 uppercase">Rate (₹)</th>
+                        <th className="text-right px-3 py-3 font-bold text-slate-600 uppercase">GST %</th>
+                        <th className="text-right px-3 py-3 font-bold text-slate-600 uppercase">Total (₹)</th>
+                        <th className="text-center px-3 py-3 font-bold text-slate-600 uppercase">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
                       {items.map((it, idx) => (
                         <tr key={idx} className="hover:bg-slate-50/60 transition-colors">
-                          <td className="px-4 py-3">
+                          <td className="px-3 py-3 font-bold text-slate-400">{idx + 1}</td>
+                          <td className="px-3 py-3 min-w-[165px]">
                             <div className="font-semibold text-slate-900">{it.medicine_name}</div>
-                            {(it.mrp > 0 || it.hsn_code || it.discount > 0) && (
-                              <div className="text-[10px] text-slate-500 mt-0.5 flex flex-wrap gap-2">
-                                {it.mrp > 0 && <span>MRP: ₹{it.mrp.toFixed(2)}</span>}
-                                {it.hsn_code && <span>HSN: {it.hsn_code}</span>}
-                                {it.discount > 0 && <span>Disc: {it.discount}%</span>}
-                              </div>
-                            )}
+                            <div className="text-[10px] text-slate-500 mt-1 flex flex-wrap items-center gap-2">
+                              <span className="inline-flex items-center gap-1">
+                                MRP: ₹
+                                <input
+                                  type="number"
+                                  min={0}
+                                  step="0.01"
+                                  value={it.mrp || ''}
+                                  placeholder="0"
+                                  onChange={e => {
+                                    const val = Math.max(0, parseFloat(e.target.value) || 0);
+                                    setItems(prev => prev.map((row, i) => (i === idx ? { ...row, mrp: val, selling_price: val } : row)));
+                                  }}
+                                  className="w-14 px-1 py-0.5 border border-slate-200 rounded bg-white text-[10px] font-semibold outline-none"
+                                />
+                              </span>
+                              <span className="inline-flex items-center gap-1">
+                                HSN:
+                                <input
+                                  type="text"
+                                  value={it.hsn_code || ''}
+                                  placeholder="-"
+                                  onChange={e => {
+                                    const val = e.target.value.toUpperCase();
+                                    setItems(prev => prev.map((row, i) => (i === idx ? { ...row, hsn_code: val } : row)));
+                                  }}
+                                  className="w-14 px-1 py-0.5 border border-slate-200 rounded bg-white text-[10px] font-mono outline-none"
+                                />
+                              </span>
+                              {it.discount > 0 && <span>Disc: {it.discount}%</span>}
+                            </div>
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="px-3 py-3">
                             <input
                               type="text"
                               placeholder="Missing"
@@ -1397,54 +1608,99 @@ export default function Purchases() {
                                 const val = e.target.value.toUpperCase();
                                 setItems(prev => prev.map((row, i) => (i === idx ? { ...row, batch_number: val } : row)));
                               }}
-                              className={`w-24 uppercase font-mono font-bold text-xs px-2 py-1 rounded-lg border outline-none ${
+                              className={`w-20 uppercase font-mono font-bold text-xs px-2 py-1 rounded-lg border outline-none ${
                                 it.batch_number.trim()
                                   ? 'border-slate-200 text-slate-700 bg-white'
                                   : 'border-amber-400 bg-amber-50 text-amber-800 placeholder:text-amber-600'
                               }`}
                             />
                           </td>
-                          <td className="px-4 py-3">
-                            <input
-                              type="date"
+                          <td className="px-3 py-3">
+                            <CustomDatePicker
+                              mode="expiry"
+                              compact
+                              highlightMissing={!it.expiry_date.trim()}
                               value={it.expiry_date}
-                              onChange={e => {
-                                const val = e.target.value;
+                              onChange={val => {
                                 setItems(prev => prev.map((row, i) => (i === idx ? { ...row, expiry_date: val } : row)));
                               }}
-                              className={`text-xs px-2 py-1 rounded-lg border outline-none ${
-                                it.expiry_date.trim()
-                                  ? 'border-slate-200 text-slate-600 bg-white'
-                                  : 'border-amber-400 bg-amber-50 text-amber-800'
-                              }`}
+                              placeholder="MM/YYYY"
+                              className="w-28"
                             />
                           </td>
-                          <td className="px-4 py-3 text-right">
-                            <div className="flex items-center justify-end gap-1">
-                              <span className="font-bold text-slate-800">{it.quantity}</span>
-                              {it.free_quantity > 0 && (
-                                <span className="px-1.5 py-0.5 bg-emerald-100 text-emerald-800 rounded font-black text-[10px]">
-                                  +{it.free_quantity} Free
-                                </span>
-                              )}
-                            </div>
-                            {it.free_quantity > 0 && (
-                              <div className="text-[10px] text-slate-500 font-semibold">
-                                ({it.quantity + it.free_quantity} Total Units)
-                              </div>
-                            )}
+                          <td className="px-3 py-3 text-right">
+                            <input
+                              type="number"
+                              min={0}
+                              value={it.quantity || ''}
+                              placeholder="0"
+                              onChange={e => {
+                                const val = Math.max(0, parseInt(e.target.value) || 0);
+                                setItems(prev =>
+                                  prev.map((row, i) =>
+                                    i === idx ? recalculatePurchaseItem({ ...row, quantity: val }, isInterstate) : row
+                                  )
+                                );
+                              }}
+                              className="w-14 text-right font-bold text-slate-800 px-1.5 py-1 border border-slate-200 rounded-lg bg-white outline-none"
+                            />
                           </td>
-                          <td className="px-4 py-3 text-right text-slate-600">
-                            <div>₹{it.purchase_price.toFixed(2)}</div>
-                            {it.free_quantity > 0 && (
-                              <div className="text-[10px] text-emerald-600 font-bold" title="Effective Landed Cost per unit">
+                          <td className="px-3 py-3 text-right">
+                            <input
+                              type="number"
+                              min={0}
+                              value={it.free_quantity || ''}
+                              placeholder="0"
+                              onChange={e => {
+                                const val = Math.max(0, parseInt(e.target.value) || 0);
+                                setItems(prev => prev.map((row, i) => (i === idx ? { ...row, free_quantity: val } : row)));
+                              }}
+                              className="w-12 text-right font-semibold text-emerald-700 px-1.5 py-1 border border-slate-200 rounded-lg bg-white outline-none"
+                            />
+                          </td>
+                          <td className="px-3 py-3 text-right">
+                            <input
+                              type="number"
+                              min={0}
+                              step="0.01"
+                              value={it.purchase_price || ''}
+                              placeholder="0"
+                              onChange={e => {
+                                const val = Math.max(0, parseFloat(e.target.value) || 0);
+                                setItems(prev =>
+                                  prev.map((row, i) =>
+                                    i === idx ? recalculatePurchaseItem({ ...row, purchase_price: val }, isInterstate) : row
+                                  )
+                                );
+                              }}
+                              className="w-16 text-right text-slate-700 font-semibold px-1.5 py-1 border border-slate-200 rounded-lg bg-white outline-none"
+                            />
+                            {it.free_quantity > 0 && it.quantity + it.free_quantity > 0 && (
+                              <div className="text-[10px] text-emerald-600 font-bold mt-0.5" title="Effective Landed Cost per unit">
                                 Eff: ₹{((it.purchase_price * it.quantity) / (it.quantity + it.free_quantity)).toFixed(2)}
                               </div>
                             )}
                           </td>
-                          <td className="px-4 py-3 text-right text-slate-600">{it.gst_rate}%</td>
-                          <td className="px-4 py-3 text-right font-black text-slate-900">₹{it.total_amount.toFixed(2)}</td>
-                          <td className="px-4 py-3 text-center">
+                          <td className="px-3 py-3 text-right">
+                            <input
+                              type="number"
+                              min={0}
+                              max={28}
+                              step="0.5"
+                              value={it.gst_rate}
+                              onChange={e => {
+                                const val = Math.max(0, parseFloat(e.target.value) || 0);
+                                setItems(prev =>
+                                  prev.map((row, i) =>
+                                    i === idx ? recalculatePurchaseItem({ ...row, gst_rate: val }, isInterstate) : row
+                                  )
+                                );
+                              }}
+                              className="w-12 text-right text-slate-700 font-semibold px-1.5 py-1 border border-slate-200 rounded-lg bg-white outline-none"
+                            />
+                          </td>
+                          <td className="px-3 py-3 text-right font-black text-slate-900">₹{it.total_amount.toFixed(2)}</td>
+                          <td className="px-3 py-3 text-center">
                             <button
                               type="button"
                               onClick={() => removeItem(idx)}
@@ -1470,19 +1726,35 @@ export default function Purchases() {
               {/* Section 4: Settlement & Financials Box */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-5 pt-2">
                 <div className="space-y-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-700 mb-1">
-                      Amount Paid (₹) [Partial or Full]
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      min={0}
-                      placeholder="0.00"
-                      className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold focus:ring-2 focus:ring-pharmacy-500 outline-none"
-                      value={paidAmount || ''}
-                      onChange={e => setPaidAmount(Math.max(0, parseFloat(e.target.value) || 0))}
-                    />
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Amount Paid (₹) [Partial or Full]
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        placeholder="0.00"
+                        className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold focus:ring-2 focus:ring-pharmacy-500 outline-none"
+                        value={paidAmount || ''}
+                        onChange={e => setPaidAmount(Math.max(0, parseFloat(e.target.value) || 0))}
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-bold text-slate-700 mb-1">
+                        Bill Discount (₹)
+                      </label>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min={0}
+                        placeholder="0.00"
+                        className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-semibold focus:ring-2 focus:ring-pharmacy-500 outline-none"
+                        value={invoiceDiscount || ''}
+                        onChange={e => setInvoiceDiscount(Math.max(0, parseFloat(e.target.value) || 0))}
+                      />
+                    </div>
                   </div>
 
                   <div>
@@ -1504,7 +1776,7 @@ export default function Purchases() {
                   </div>
                   {invoiceFinancials.totalDiscount > 0 && (
                     <div className="flex justify-between text-emerald-600">
-                      <span>Total Scheme Discount:</span>
+                      <span>Total Discount:</span>
                       <span className="font-semibold">-₹{invoiceFinancials.totalDiscount.toFixed(2)}</span>
                     </div>
                   )}
@@ -1512,10 +1784,21 @@ export default function Purchases() {
                     <span>Taxable Value:</span>
                     <span className="font-semibold">₹{invoiceFinancials.taxableAmount.toFixed(2)}</span>
                   </div>
-                  <div className="flex justify-between text-slate-600">
-                    <span>GST (CGST + SGST):</span>
-                    <span className="font-semibold">₹{invoiceFinancials.totalTax.toFixed(2)}</span>
-                  </div>
+                  {invoiceFinancials.igstAmount > 0 ? (
+                    <div className="flex justify-between text-slate-600">
+                      <span>IGST Total:</span>
+                      <span className="font-semibold">₹{invoiceFinancials.igstAmount.toFixed(2)}</span>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="flex justify-between text-slate-600">
+                        <span>CGST + SGST:</span>
+                        <span className="font-semibold">
+                          ₹{invoiceFinancials.cgstAmount.toFixed(2)} + ₹{invoiceFinancials.sgstAmount.toFixed(2)} = ₹{invoiceFinancials.totalTax.toFixed(2)}
+                        </span>
+                      </div>
+                    </>
+                  )}
                   <div className="flex justify-between text-slate-500 text-[11px]">
                     <span>Round Off:</span>
                     <span>₹{invoiceFinancials.roundOff.toFixed(2)}</span>
@@ -1612,6 +1895,11 @@ export default function Purchases() {
                   <p className="text-slate-600">
                     {[viewInvoice.supplier_city, viewInvoice.supplier_state].filter(Boolean).join(', ')}
                   </p>
+                  {(viewInvoice.supplier_mobile || viewInvoice.supplier_email) && (
+                    <p className="text-slate-600">
+                      {[viewInvoice.supplier_mobile && `Ph: ${viewInvoice.supplier_mobile}`, viewInvoice.supplier_email].filter(Boolean).join(' | ')}
+                    </p>
+                  )}
                   {viewInvoice.supplier_gstin && (
                     <p className="font-mono text-slate-700">
                       <strong>GSTIN:</strong> {viewInvoice.supplier_gstin}
@@ -1684,7 +1972,15 @@ export default function Purchases() {
                       <tbody className="divide-y divide-slate-100">
                         {viewItems.map((it, idx) => (
                           <tr key={idx} className="hover:bg-slate-50/60">
-                            <td className="px-4 py-3 font-semibold text-slate-900">{it.medicine_name}</td>
+                            <td className="px-4 py-3">
+                              <div className="font-semibold text-slate-900">{it.medicine_name}</div>
+                              {(it.hsn_code || parseFloat(it.mrp) > 0) && (
+                                <div className="text-[10px] text-slate-500 mt-0.5 flex gap-2">
+                                  {it.hsn_code && <span>HSN: {it.hsn_code}</span>}
+                                  {parseFloat(it.mrp) > 0 && <span>MRP: ₹{parseFloat(it.mrp).toFixed(2)}</span>}
+                                </div>
+                              )}
+                            </td>
                             <td className="px-4 py-3 font-mono font-bold text-slate-700">{it.batch_number}</td>
                             <td className="px-4 py-3 text-slate-600">
                               {new Date(it.expiry_date).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}
@@ -1716,14 +2012,24 @@ export default function Purchases() {
               </div>
 
               {/* Financial Settlement Breakdown */}
-              <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 grid grid-cols-2 gap-4 text-xs">
-                <div className="space-y-1 text-slate-600">
+              <div className="bg-slate-50 p-4 rounded-2xl border border-slate-200 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                <div className="space-y-1.5 text-slate-600">
                   {viewInvoice.notes && (
                     <p><strong>Notes:</strong> {viewInvoice.notes}</p>
                   )}
                   {viewInvoice.supplier_bank && (
-                    <p><strong>Bank Settlement:</strong> {viewInvoice.supplier_bank} (A/C: {viewInvoice.supplier_account})</p>
+                    <p>
+                      <strong>Bank Details:</strong> {viewInvoice.supplier_bank}
+                      {viewInvoice.supplier_account ? ` | A/C: ${viewInvoice.supplier_account}` : ''}
+                      {viewInvoice.supplier_ifsc ? ` | IFSC: ${viewInvoice.supplier_ifsc}` : ''}
+                    </p>
                   )}
+                  {viewInvoice.supplier_upi && (
+                    <p><strong>UPI ID:</strong> <span className="font-mono">{viewInvoice.supplier_upi}</span></p>
+                  )}
+                  <p className="text-[11px] text-slate-500 pt-1">
+                    <strong>Amount in Words:</strong> {amountInWordsINR(parseFloat(viewInvoice.grand_total || 0))}
+                  </p>
                 </div>
 
                 <div className="space-y-1.5 text-right">
@@ -1733,10 +2039,29 @@ export default function Purchases() {
                       ₹{parseFloat(viewInvoice.taxable_amount || viewInvoice.subtotal || 0).toFixed(2)}
                     </span>
                   </div>
+                  {parseFloat(viewInvoice.discount || 0) > 0 && (
+                    <div className="flex justify-between text-emerald-700">
+                      <span>Discount:</span>
+                      <span className="font-semibold">-₹{parseFloat(viewInvoice.discount).toFixed(2)}</span>
+                    </div>
+                  )}
+                  {parseFloat(viewInvoice.igst_amount || 0) > 0 ? (
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">IGST:</span>
+                      <span className="font-semibold text-slate-800">₹{parseFloat(viewInvoice.igst_amount).toFixed(2)}</span>
+                    </div>
+                  ) : (
+                    <div className="flex justify-between">
+                      <span className="text-slate-500">CGST + SGST:</span>
+                      <span className="font-semibold text-slate-800">
+                        ₹{parseFloat(viewInvoice.cgst_amount || 0).toFixed(2)} + ₹{parseFloat(viewInvoice.sgst_amount || 0).toFixed(2)}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between">
-                    <span className="text-slate-500">Total GST:</span>
-                    <span className="font-semibold text-slate-800">
-                      ₹{parseFloat(viewInvoice.total_tax || 0).toFixed(2)}
+                    <span className="text-slate-500">Round Off:</span>
+                    <span className="font-semibold text-slate-600">
+                      ₹{parseFloat(viewInvoice.round_off || 0).toFixed(2)}
                     </span>
                   </div>
                   <div className="flex justify-between text-base pt-2 border-t border-slate-200">

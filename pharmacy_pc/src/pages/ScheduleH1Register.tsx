@@ -16,6 +16,7 @@ import {
 import { ScheduleH1Service, ScheduleH1Entry, ScheduleH1Stats } from '../services/scheduleH1Service';
 import { PharmacyService, PharmacyProfile } from '../services/pharmacyService';
 import { getPharmacyId } from '../config/development';
+import CustomDatePicker from '../components/ui/CustomDatePicker';
 
 export default function ScheduleH1Register() {
   const [entries, setEntries] = useState<ScheduleH1Entry[]>([]);
@@ -111,6 +112,10 @@ const toIstYmd = (d: Date = new Date()) =>
     }
     if (!newMedicine.trim()) {
       alert('Please enter Schedule H1 Medicine Name');
+      return;
+    }
+    if (!newSupplyDate.trim()) {
+      alert('Please select Date of Supply');
       return;
     }
     if (!newBatch.trim()) {
@@ -460,12 +465,12 @@ const toIstYmd = (d: Date = new Date()) =>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 mb-1">Date of Supply *</label>
-                  <input
-                    type="date"
-                    required
+                  <CustomDatePicker
+                    compact
                     value={newSupplyDate}
-                    onChange={e => setNewSupplyDate(e.target.value)}
-                    className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs outline-none focus:ring-2 focus:ring-pharmacy-500"
+                    onChange={setNewSupplyDate}
+                    placeholder="dd-mm-yyyy"
+                    className="w-full"
                   />
                 </div>
 

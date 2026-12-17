@@ -12,6 +12,7 @@ import MedicineSalesTab from '../components/reports/MedicineSalesTab';
 import MedicineRequestsTab from '../components/reports/MedicineRequestsTab';
 import CustomersTab from '../components/reports/CustomersTab';
 import CaTaxFilingTab from '../components/reports/CaTaxFilingTab';
+import CustomDatePicker from '../components/ui/CustomDatePicker';
 
 export type ReportTab = 'sales' | 'billing' | 'medicine-sales' | 'medicine-requests' | 'customers' | 'gst';
 
@@ -30,17 +31,26 @@ export const getDateRange = (rangeType: string): ReportDateRange => {
   const thisWeekStart = new Date(today);
   thisWeekStart.setDate(today.getDate() - today.getDay());
   
+  const last7DaysStart = new Date(today);
+  last7DaysStart.setDate(today.getDate() - 6);
+
   const thisMonthStart = new Date(today.getFullYear(), today.getMonth(), 1);
+  const lastMonthStart = new Date(today.getFullYear(), today.getMonth() - 1, 1);
+  const lastMonthEnd = new Date(today.getFullYear(), today.getMonth(), 0);
 
   switch (rangeType) {
     case 'today':
       return { from: format(today), to: format(today) };
     case 'yesterday':
       return { from: format(yesterday), to: format(yesterday) };
+    case 'last-7-days':
+      return { from: format(last7DaysStart), to: format(today) };
     case 'this-week':
       return { from: format(thisWeekStart), to: format(today) };
     case 'this-month':
       return { from: format(thisMonthStart), to: format(today) };
+    case 'last-month':
+      return { from: format(lastMonthStart), to: format(lastMonthEnd) };
     case 'custom':
     default:
       return {};
@@ -129,41 +139,49 @@ export default function Reports() {
           initial={{ x: 20, opacity: 0 }}
           animate={{ x: 0, opacity: 1 }}
           transition={{ duration: 0.5 }}
-          className="flex items-center space-x-3 bg-white p-2 rounded-[2rem] border border-slate-200 shadow-sm"
+          className="flex flex-wrap items-center gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm"
         >
-          <Calendar className="w-5 h-5 text-pharmacy-500 ml-2" />
-          <select 
-            value={dateRangeType}
-            onChange={(e) => setDateRangeType(e.target.value)}
-            className="border-0 bg-transparent text-sm font-semibold text-slate-700 focus:ring-0 cursor-pointer outline-none pl-1 pr-6"
-          >
-            <option value="today">Today</option>
-            <option value="yesterday">Yesterday</option>
-            <option value="this-week">This Week</option>
-            <option value="this-month">This Month</option>
-            <option value="custom">Custom Range</option>
-          </select>
+          <Calendar className="w-4 h-4 text-pharmacy-500 ml-2 mr-1 shrink-0" />
+          {[
+            { id: 'today', label: 'Today' },
+            { id: 'yesterday', label: 'Yesterday' },
+            { id: 'last-7-days', label: 'Last 7 Days' },
+            { id: 'this-month', label: 'This Month' },
+            { id: 'last-month', label: 'Last Month' },
+            { id: 'custom', label: 'Custom' },
+          ].map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              onClick={() => setDateRangeType(preset.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                dateRangeType === preset.id
+                  ? 'bg-pharmacy-600 text-white shadow-sm'
+                  : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
+              }`}
+            >
+              {preset.label}
+            </button>
+          ))}
 
           {dateRangeType === 'custom' && (
-            <motion.div 
-              initial={{ width: 0, opacity: 0 }}
-              animate={{ width: 'auto', opacity: 1 }}
-              className="flex items-center space-x-2 pl-3 border-l border-slate-200 overflow-hidden"
-            >
-              <input 
-                type="date" 
+            <div className="flex items-center gap-2 pl-2 border-l border-slate-200">
+              <CustomDatePicker
+                compact
                 value={customRange.from || ''}
-                onChange={e => setCustomRange(p => ({ ...p, from: e.target.value }))}
-                className="text-sm border-slate-200 rounded-xl py-1.5 focus:ring-pharmacy-500 focus:border-pharmacy-500 transition-shadow"
+                onChange={(val) => setCustomRange((p) => ({ ...p, from: val }))}
+                placeholder="From date"
+                className="w-36"
               />
-              <span className="text-slate-400 font-medium">to</span>
-              <input 
-                type="date" 
+              <span className="text-slate-400 text-xs font-semibold">to</span>
+              <CustomDatePicker
+                compact
                 value={customRange.to || ''}
-                onChange={e => setCustomRange(p => ({ ...p, to: e.target.value }))}
-                className="text-sm border-slate-200 rounded-xl py-1.5 focus:ring-pharmacy-500 focus:border-pharmacy-500 transition-shadow"
+                onChange={(val) => setCustomRange((p) => ({ ...p, to: val }))}
+                placeholder="To date"
+                className="w-36"
               />
-            </motion.div>
+            </div>
           )}
         </motion.div>
       </div>
