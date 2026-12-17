@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import { 
   Upload, 
   Download, 
@@ -14,9 +14,11 @@ import {
   Layers,
   ArrowUpRight,
   FolderSync,
-  Plus
+  Plus,
+  ShieldCheck
 } from 'lucide-react';
-import { bulkImportMedicines } from '../../services/medicineService';
+import { bulkImportMedicines, BulkImportDuplicateMode } from '../../services/medicineService';
+import { Medicine } from '../../types/medicine';
 import { ALLOWED_GST_RATES, DEFAULT_GST_RATE, normalizeGstRate } from '../../utils/gstUtils';
 import CustomDatePicker from '../ui/CustomDatePicker';
 import PaginationBar from '../ui/PaginationBar';
@@ -60,21 +62,34 @@ export interface ParsedMedicineRow {
   validationError?: string;
 }
 
+const normalizeMedExact = (val: string) =>
+  String(val || '').trim().toLowerCase().replace(/\s+/g, ' ');
+
+const normalizeMedCanonical = (val: string) =>
+  normalizeMedExact(val)
+    .replace(/(\d+)\s*(mg|mcg|gm|g|ml)\b/gi, '$1$2')
+    .replace(/\b(tablets?|tabs?|capsules?|caps?)\b/gi, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+
 interface Props {
+  existingMedicines?: Medicine[];
   onSuccess: () => void;
 }
 
 type SoftwareProfile = 'MARG' | 'BUSY' | 'VYAPAR' | 'EXCEL';
 
-export default function DistributorCsvImport({ onSuccess }: Props) {
+export default function DistributorCsvImport({ existingMedicines = [], onSuccess }: Props) {
   const [selectedSoftware, setSelectedSoftware] = useState<SoftwareProfile>('MARG');
   const [showGuide, setShowGuide] = useState(false);
   const [file, setFile] = useState<File | null>(null);
   const [parsedRows, setParsedRows] = useState<ParsedMedicineRow[]>([]);
+  const [duplicateMode, setDuplicateMode] = useState<BulkImportDuplicateMode>('skip');
   const [csvPage, setCsvPage] = useState(1);
   const CSV_PAGE_SIZE = 50;
   const [importing, setImporting] = useState(false);
-  const [importResult, setImportResult] = useState<{ importedCount: number; totalStockAdded: number } | null>(null);
+  const [importResult, setImportResult] = useState<{ importedCount: number; totalStockAdded: number; skippedCount?: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -361,13 +376,98 @@ export default function DistributorCsvImport({ onSuccess }: Props) {
     setParsedRows(prev => [...prev, newRow]);
   };
 
+  const existingLookup = useMemo(() => {
+    const byExact = new Map<string, Medicine>();
+    const byCanon = new Map<string, Medicine>();
+    const byBarcode = new Map<string, Medicine>();
+    const batchQtyByKey = new Map<string, number>();
+
+    for (const m of existingMedicines) {
+      const exact = normalizeMedExact(m.name);
+      if (exact) byExact.set(exact, m);
+      const canon = normalizeMedCanonical(m.name);
+      if (canon && !byCanon.has(canon)) byCanon.set(canon, m);
+      if (m.barcode && m.barcode.trim().length >= 6) {
+        byBarcode.set(m.barcode.trim(), m);
+      }
+      for (const b of m.batches || []) {
+        const bn = String((b as any).batchNumber || (b as any).batch_number || '').trim().toLowerCase();
+        if (bn) {
+          batchQtyByKey.set(`${m.id}|${bn}`, Number(b.availableQuantity ?? b.quantity ?? 0));
+        }
+      }
+    }
+    return { byExact, byCanon, byBarcode, batchQtyByKey };
+  }, [existingMedicines]);
+
+  const rowStatuses = useMemo(() => {
+    const seenKeys = new Set<string>();
+    return parsedRows.map(row => {
+      if (!row.isValid) {
+        return { kind: 'INVALID' as const, matchedMed: undefined as Medicine | undefined, existingBatchQty: undefined as number | undefined };
+      }
+      const exact = normalizeMedExact(row.name);
+      const canon = normalizeMedCanonical(row.name) || exact;
+      const bc = (row.barcode || '').trim();
+      const matchedMed =
+        existingLookup.byExact.get(exact) ||
+        (bc.length >= 6 ? existingLookup.byBarcode.get(bc) : undefined) ||
+        existingLookup.byCanon.get(canon);
+
+      const batchKey = (row.batchNumber || '').trim().toLowerCase();
+      const inFileKey = `${matchedMed ? matchedMed.id : canon}|${batchKey}`;
+      if (seenKeys.has(inFileKey)) {
+        return { kind: 'IN_FILE_DUP' as const, matchedMed, existingBatchQty: undefined as number | undefined };
+      }
+      seenKeys.add(inFileKey);
+
+      if (matchedMed) {
+        if (batchKey && existingLookup.batchQtyByKey.has(`${matchedMed.id}|${batchKey}`)) {
+          return {
+            kind: 'DUPLICATE_EXISTING' as const,
+            matchedMed,
+            existingBatchQty: existingLookup.batchQtyByKey.get(`${matchedMed.id}|${batchKey}`),
+          };
+        }
+        if (!batchKey) {
+          return {
+            kind: 'DUPLICATE_EXISTING' as const,
+            matchedMed,
+            existingBatchQty: matchedMed.currentStock,
+          };
+        }
+        return { kind: 'NEW_BATCH' as const, matchedMed, existingBatchQty: undefined as number | undefined };
+      }
+
+      return { kind: 'NEW' as const, matchedMed: undefined as Medicine | undefined, existingBatchQty: undefined as number | undefined };
+    });
+  }, [parsedRows, existingLookup]);
+
   const validRows = parsedRows.filter(r => r.isValid);
-  const totalUnits = validRows.reduce((sum, r) => sum + r.quantity, 0);
-  const totalPurchaseValue = validRows.reduce((sum, r) => sum + (r.quantity * (r.purchasePrice || 0)), 0);
+  const duplicateRowCount = rowStatuses.filter(s => s.kind === 'DUPLICATE_EXISTING' || s.kind === 'IN_FILE_DUP').length;
+  const matchedNewBatchCount = rowStatuses.filter(s => s.kind === 'NEW_BATCH').length;
+  const activeCommitRows = useMemo(() => {
+    if (duplicateMode === 'add') return validRows;
+    return parsedRows.filter((row, idx) => {
+      if (!row.isValid) return false;
+      const st = rowStatuses[idx];
+      if (!st) return true;
+      if (st.kind === 'IN_FILE_DUP') return false;
+      if (duplicateMode === 'skip' && st.kind === 'DUPLICATE_EXISTING') return false;
+      return true;
+    });
+  }, [parsedRows, rowStatuses, duplicateMode, validRows]);
+
+  const totalUnits = activeCommitRows.reduce((sum, r) => sum + r.quantity, 0);
+  const totalPurchaseValue = activeCommitRows.reduce((sum, r) => sum + (r.quantity * (r.purchasePrice || 0)), 0);
 
   const handleImportSubmit = async () => {
     if (validRows.length === 0) {
       alert('No valid medicine rows found to import.');
+      return;
+    }
+    if (activeCommitRows.length === 0) {
+      setError('All rows in this file are already in stock or duplicates. Switch Duplicate Handling to "Add (+)" or "Replace (=)" if you want to update them.');
       return;
     }
 
@@ -375,10 +475,12 @@ export default function DistributorCsvImport({ onSuccess }: Props) {
       setImporting(true);
       setError(null);
 
-      const result = await bulkImportMedicines(validRows);
+      const skippedByFilter = Math.max(0, validRows.length - activeCommitRows.length);
+      const result = await bulkImportMedicines(activeCommitRows, duplicateMode);
       setImportResult({
         importedCount: result.importedCount,
-        totalStockAdded: result.totalStockAdded
+        totalStockAdded: result.totalStockAdded,
+        skippedCount: skippedByFilter + (result.skippedCount || 0),
       });
 
       setParsedRows([]);
@@ -539,7 +641,8 @@ export default function DistributorCsvImport({ onSuccess }: Props) {
             <div>
               <h4 className="font-black text-emerald-900 text-base">Migration Successfully Completed!</h4>
               <p className="text-xs text-emerald-800 font-medium mt-0.5">
-                Successfully added <strong>{importResult.importedCount} medicines</strong> ({importResult.totalStockAdded} total stock units) directly into your live counter inventory. You can start billing immediately!
+                Successfully processed <strong>{importResult.importedCount} medicines</strong> ({importResult.totalStockAdded} total stock units)
+                {importResult.skippedCount && importResult.skippedCount > 0 ? ` and skipped ${importResult.skippedCount} duplicate rows` : ''}. You can start billing immediately!
               </p>
             </div>
           </div>
@@ -611,6 +714,16 @@ export default function DistributorCsvImport({ onSuccess }: Props) {
                     {parsedRows.length - validRows.length} Errors
                   </span>
                 )}
+                {duplicateRowCount > 0 && (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300">
+                    {duplicateRowCount} Already in Stock
+                  </span>
+                )}
+                {matchedNewBatchCount > 0 && (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-800 border border-blue-200">
+                    {matchedNewBatchCount} Linked (New Batch)
+                  </span>
+                )}
               </div>
               <p className="text-xs text-slate-500 mt-1 font-medium">
                 Review verified medicine inventory details below before committing to your counter stock.
@@ -618,6 +731,31 @@ export default function DistributorCsvImport({ onSuccess }: Props) {
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center bg-slate-100 border border-slate-200 rounded-xl p-1 text-[11px] font-bold">
+                <span className="px-2 text-slate-500 inline-flex items-center gap-1">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
+                  Repeats:
+                </span>
+                {([
+                  { id: 'skip', label: 'Skip Existing' },
+                  { id: 'add', label: 'Add (+ Qty)' },
+                  { id: 'replace', label: 'Replace (= Qty)' },
+                ] as const).map(opt => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setDuplicateMode(opt.id)}
+                    className={`px-2.5 py-1.5 rounded-lg transition ${
+                      duplicateMode === opt.id
+                        ? 'bg-white text-emerald-700 shadow-sm border border-emerald-200'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
               <button
                 type="button"
                 onClick={handleAddRow}
@@ -642,18 +780,23 @@ export default function DistributorCsvImport({ onSuccess }: Props) {
               <button
                 type="button"
                 onClick={handleImportSubmit}
-                disabled={importing || validRows.length === 0}
+                disabled={importing || validRows.length === 0 || activeCommitRows.length === 0}
                 className="flex items-center px-6 py-2.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-black text-xs sm:text-sm rounded-xl shadow-md shadow-emerald-600/25 transition disabled:opacity-50"
               >
                 {importing ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin mr-2" />
-                    Migrating {validRows.length} Medicines...
+                    Migrating {activeCommitRows.length} Medicines...
+                  </>
+                ) : activeCommitRows.length === 0 && validRows.length > 0 ? (
+                  <>
+                    <ShieldCheck className="w-4 h-4 mr-2" />
+                    All {validRows.length} Already in Stock
                   </>
                 ) : (
                   <>
                     <Database className="w-4 h-4 mr-2" />
-                    Commit {validRows.length} Medicines to Live POS
+                    Commit {activeCommitRows.length} Medicines to Live POS
                   </>
                 )}
               </button>
@@ -664,7 +807,7 @@ export default function DistributorCsvImport({ onSuccess }: Props) {
           <div className="px-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80">
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Total Catalog Items</span>
-              <p className="text-xl font-black text-slate-900 mt-0.5">{validRows.length} Medicines</p>
+              <p className="text-xl font-black text-slate-900 mt-0.5">{activeCommitRows.length} Medicines</p>
             </div>
             <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200/80">
               <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wide">Total Quantity Units</span>
@@ -700,8 +843,12 @@ export default function DistributorCsvImport({ onSuccess }: Props) {
                   .slice((csvPage - 1) * CSV_PAGE_SIZE, csvPage * CSV_PAGE_SIZE)
                   .map((row, localIdx) => {
                     const idx = (csvPage - 1) * CSV_PAGE_SIZE + localIdx;
+                    const st = rowStatuses[idx];
+                    const isSkippedRow =
+                      (st?.kind === 'IN_FILE_DUP' && duplicateMode !== 'add') ||
+                      (st?.kind === 'DUPLICATE_EXISTING' && duplicateMode === 'skip');
                     return (
-                  <tr key={idx} className={row.isValid ? 'hover:bg-slate-50/80' : 'bg-red-50/40'}>
+                  <tr key={idx} className={!row.isValid ? 'bg-red-50/40' : isSkippedRow ? 'bg-amber-50/40 opacity-75' : 'hover:bg-slate-50/80'}>
                     <td className="py-2.5 px-3 text-slate-400 font-mono">{idx + 1}</td>
                     <td className="py-2.5 px-3 min-w-[175px]">
                       <input
@@ -798,13 +945,35 @@ export default function DistributorCsvImport({ onSuccess }: Props) {
                       </select>
                     </td>
                     <td className="py-2.5 px-3 text-center">
-                      {row.isValid ? (
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
-                          Verified
-                        </span>
-                      ) : (
+                      {!row.isValid ? (
                         <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-red-100 text-red-800 border border-red-200" title={row.validationError}>
                           Error
+                        </span>
+                      ) : st?.kind === 'IN_FILE_DUP' ? (
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800 border border-amber-300 whitespace-nowrap" title="Same medicine & batch appears twice in this CSV">
+                          {duplicateMode === 'add' ? 'Repeat (+)' : 'Repeat (Skipped)'}
+                        </span>
+                      ) : st?.kind === 'DUPLICATE_EXISTING' ? (
+                        <span
+                          className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-amber-100 text-amber-800 border border-amber-300 whitespace-nowrap"
+                          title={`Already in stock (${st.matchedMed?.name}: ${st.existingBatchQty ?? 0} units)`}
+                        >
+                          {duplicateMode === 'skip'
+                            ? 'Exists (Skip)'
+                            : duplicateMode === 'replace'
+                            ? `Exists (Set =${row.quantity})`
+                            : `Exists (+${row.quantity})`}
+                        </span>
+                      ) : st?.kind === 'NEW_BATCH' ? (
+                        <span
+                          className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-blue-100 text-blue-800 border border-blue-200 whitespace-nowrap"
+                          title={`Will link new batch under existing "${st.matchedMed?.name}"`}
+                        >
+                          Link New Batch
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-emerald-100 text-emerald-800 border border-emerald-300">
+                          Verified
                         </span>
                       )}
                     </td>

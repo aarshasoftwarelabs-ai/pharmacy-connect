@@ -510,7 +510,10 @@ export default function Inventory() {
           pharmacyName={pharmacy?.name} 
         />
       ) : activeInventoryTab === 'CSV_IMPORT' ? (
-        <DistributorCsvImport onSuccess={() => { setActiveInventoryTab('STOCK'); void loadInitialData(); }} />
+        <DistributorCsvImport
+          existingMedicines={medicines}
+          onSuccess={() => { setActiveInventoryTab('STOCK'); void loadInitialData(); }}
+        />
       ) : activeInventoryTab === 'DEAD_STOCK' ? (
         <DeadStockModule pharmacy={pharmacy} onOpenReturnModule={() => setActiveInventoryTab('EXPIRY_RETURNS')} />
       ) : (

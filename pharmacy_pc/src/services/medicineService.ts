@@ -44,10 +44,23 @@ export const deleteMedicine = async (id: string): Promise<void> => {
   }
 };
 
-export const bulkImportMedicines = async (items: any[]): Promise<{ success: boolean; importedCount: number; totalStockAdded: number; message: string }> => {
+export type BulkImportDuplicateMode = 'skip' | 'add' | 'replace';
+
+export const bulkImportMedicines = async (
+  items: any[],
+  duplicateMode: BulkImportDuplicateMode = 'skip'
+): Promise<{
+  success: boolean;
+  importedCount: number;
+  totalStockAdded: number;
+  skippedCount?: number;
+  createdCount?: number;
+  updatedCount?: number;
+  message: string;
+}> => {
   const response = await apiFetch(`${API_BASE_URL}/medicines/bulk-import`, {
     method: 'POST',
-    body: JSON.stringify({ items }),
+    body: JSON.stringify({ items, duplicateMode }),
   });
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));

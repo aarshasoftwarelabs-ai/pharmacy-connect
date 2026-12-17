@@ -690,31 +690,49 @@ export class MedicineService {
   }
 
   // Bulk Import medicines and batches from Distributor CSV / Excel
-  static async bulkImportMedicines(pharmacyId: number, items: Array<{
-    name: string;
-    genericName?: string;
-    category?: string;
-    strength?: string;
-    batchNumber?: string;
-    expiryDate?: string;
-    quantity: number;
-    purchasePrice?: number;
-    mrp?: number;
-    sellingPrice?: number;
-    gstRate?: number;
-    hsnCode?: string;
-    barcode?: string;
-    sku?: string;
-    manufacturer?: string;
-  }>) {
+  static async bulkImportMedicines(
+    pharmacyId: number,
+    items: Array<{
+      name: string;
+      genericName?: string;
+      category?: string;
+      strength?: string;
+      batchNumber?: string;
+      expiryDate?: string;
+      quantity: number;
+      purchasePrice?: number;
+      mrp?: number;
+      sellingPrice?: number;
+      gstRate?: number;
+      hsnCode?: string;
+      barcode?: string;
+      sku?: string;
+      manufacturer?: string;
+    }>,
+    duplicateMode: 'add' | 'skip' | 'replace' = 'add'
+  ) {
     const client = await pool.connect();
     let importedCount = 0;
     let totalStockAdded = 0;
+    let skippedCount = 0;
+    let createdCount = 0;
+    let updatedCount = 0;
+
+    const normalizeExact = (val: string) =>
+      String(val || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const normalizeCanonical = (val: string) =>
+      normalizeExact(val)
+        .replace(/(\d+)\s*(mg|mcg|gm|g|ml)\b/gi, '$1$2')
+        .replace(/\b(tablets?|tabs?|capsules?|caps?)\b/gi, '')
+        .replace(/[^a-z0-9]+/g, ' ')
+        .trim()
+        .replace(/\s+/g, ' ');
 
     try {
       const preparedItems: Array<{
         medName: string;
         normName: string;
+        canonName: string;
         genericName: string | null;
         category: string;
         strength: string | null;
@@ -729,12 +747,27 @@ export class MedicineService {
         manufacturer: string | null;
         parsedExpDate: string;
         batchNo: string;
+        normBatch: string;
       }> = [];
 
+      const seenInBatch = new Set<string>();
       const tsSuffix = Date.now().toString().slice(-4);
       for (const item of items) {
         if (!item.name || !item.name.trim()) continue;
         const medName = item.name.trim();
+        const normName = normalizeExact(medName);
+        const canonName = normalizeCanonical(medName) || normName;
+        const batchNo = item.batchNumber ? item.batchNumber.trim() : '';
+        const normBatch = batchNo.toLowerCase();
+
+        // Prevent identical medicine + batch rows inside the same uploaded file from doubling in skip/replace mode
+        const inFileKey = `${canonName}|${normBatch}`;
+        if (duplicateMode !== 'add' && seenInBatch.has(inFileKey)) {
+          skippedCount++;
+          continue;
+        }
+        seenInBatch.add(inFileKey);
+
         const qty = Math.max(0, Number(item.quantity) || 0);
         const purchasePrice = Math.max(0, Number(item.purchasePrice) || 0);
         const mrp = Number(item.mrp) || Number(item.sellingPrice) || purchasePrice * 1.25;
@@ -748,7 +781,8 @@ export class MedicineService {
 
         preparedItems.push({
           medName,
-          normName: medName.toLowerCase(),
+          normName,
+          canonName,
           genericName: item.genericName || null,
           category: item.category || 'Pharmaceutical',
           strength: item.strength || null,
@@ -762,10 +796,9 @@ export class MedicineService {
           gstRate,
           manufacturer: item.manufacturer || null,
           parsedExpDate,
-          batchNo: item.batchNumber ? item.batchNumber.trim() : '',
+          batchNo,
+          normBatch,
         });
-        importedCount++;
-        totalStockAdded += qty;
       }
 
       if (preparedItems.length === 0) {
@@ -773,80 +806,147 @@ export class MedicineService {
           success: true,
           importedCount: 0,
           totalStockAdded: 0,
-          message: 'No valid medicines to import.',
+          skippedCount,
+          createdCount: 0,
+          updatedCount: 0,
+          message: skippedCount > 0 ? `Skipped ${skippedCount} duplicate rows.` : 'No valid medicines to import.',
         };
       }
 
       await client.query('BEGIN');
 
-      // 1. Pre-load existing medicine IDs for this pharmacy in 1 query
+      // 1. Pre-load existing medicine IDs (exact name, canonical name, barcode, current_stock) & existing batches
       const existingRes = await client.query(
-        `SELECT id, LOWER(TRIM(name)) AS norm_name FROM medicines WHERE pharmacy_id = $1`,
+        `SELECT id, LOWER(TRIM(name)) AS norm_name, barcode, COALESCE(current_stock, 0) AS current_stock
+         FROM medicines
+         WHERE pharmacy_id = $1`,
         [pharmacyId]
       );
       const medIdByName = new Map<string, number>();
+      const medIdByCanon = new Map<string, number>();
+      const medIdByBarcode = new Map<string, number>();
+      const medStockById = new Map<number, number>();
       for (const row of existingRes.rows) {
-        if (row.norm_name) medIdByName.set(row.norm_name, row.id);
+        if (row.norm_name) {
+          const exact = normalizeExact(row.norm_name);
+          medIdByName.set(exact, row.id);
+          const canon = normalizeCanonical(row.norm_name);
+          if (canon && !medIdByCanon.has(canon)) {
+            medIdByCanon.set(canon, row.id);
+          }
+        }
+        if (row.barcode && String(row.barcode).trim().length >= 6) {
+          medIdByBarcode.set(String(row.barcode).trim(), row.id);
+        }
+        medStockById.set(row.id, Number(row.current_stock) || 0);
       }
 
-      // 2. Aggregate medicine updates & new inserts cleanly (no duplicate rows in same batch)
-      const existingAgg = new Map<number, { qty: number; sellingPrice: number; mrp: number; barcode: string | null }>();
+      const existingBatchesRes = await client.query(
+        `SELECT medicine_id, LOWER(TRIM(batch_number)) AS norm_batch, COALESCE(available_quantity, quantity, 0) AS avail_qty
+         FROM medicine_batches
+         WHERE pharmacy_id = $1`,
+        [pharmacyId]
+      );
+      const existingBatchQtyMap = new Map<string, number>();
+      for (const b of existingBatchesRes.rows) {
+        if (b.medicine_id && b.norm_batch) {
+          existingBatchQtyMap.set(`${b.medicine_id}|${b.norm_batch}`, Number(b.avail_qty) || 0);
+        }
+      }
+
+      // 2. Resolve matches & apply duplicateMode ('skip' | 'add' | 'replace') cleanly
+      const activeItems: Array<typeof preparedItems[0] & { resolvedExistingId?: number }> = [];
+      const existingAgg = new Map<number, { stockDelta: number; sellingPrice: number; mrp: number; barcode: string | null }>();
       const newMedMap = new Map<string, typeof preparedItems[0] & { totalQty: number }>();
 
       for (const p of preparedItems) {
-        const existingId = medIdByName.get(p.normName);
+        const matchedByBarcode = p.barcode && p.barcode.length >= 6 ? medIdByBarcode.get(p.barcode) : undefined;
+        const matchedByExact = medIdByName.get(p.normName);
+        const matchedByCanon = medIdByCanon.get(p.canonName);
+        const existingId = matchedByExact ?? matchedByBarcode ?? matchedByCanon;
+
         if (existingId) {
+          const batchKey = p.normBatch ? `${existingId}|${p.normBatch}` : '';
+          const hasExistingBatch = batchKey ? existingBatchQtyMap.has(batchKey) : false;
+
+          // Skip if batch already exists OR if row has no batch and medicine already exists
+          if (duplicateMode === 'skip' && (hasExistingBatch || !p.normBatch)) {
+            skippedCount++;
+            continue;
+          }
+
+          let stockDelta = p.qty;
+          if (duplicateMode === 'replace') {
+            if (batchKey && hasExistingBatch) {
+              const oldBatchQty = existingBatchQtyMap.get(batchKey) || 0;
+              stockDelta = p.qty - oldBatchQty;
+              existingBatchQtyMap.set(batchKey, p.qty);
+            } else if (!p.normBatch) {
+              const oldMedStock = medStockById.get(existingId) || 0;
+              stockDelta = p.qty - oldMedStock;
+              medStockById.set(existingId, p.qty);
+            }
+          }
+
           const prev = existingAgg.get(existingId);
           existingAgg.set(existingId, {
-            qty: (prev?.qty || 0) + p.qty,
+            stockDelta: (prev?.stockDelta || 0) + stockDelta,
             sellingPrice: p.sellingPrice > 0 ? p.sellingPrice : (prev?.sellingPrice || 0),
             mrp: p.mrp > 0 ? p.mrp : (prev?.mrp || 0),
             barcode: p.barcode || prev?.barcode || null,
           });
+          activeItems.push({ ...p, resolvedExistingId: existingId });
+          importedCount++;
+          totalStockAdded += p.qty;
         } else {
-          const prevNew = newMedMap.get(p.normName);
+          const prevNew = newMedMap.get(p.canonName);
           if (prevNew) {
             prevNew.totalQty += p.qty;
             if (p.sellingPrice > 0) prevNew.sellingPrice = p.sellingPrice;
             if (p.mrp > 0) prevNew.mrp = p.mrp;
             if (p.barcode) prevNew.barcode = p.barcode;
           } else {
-            newMedMap.set(p.normName, { ...p, totalQty: p.qty });
+            newMedMap.set(p.canonName, { ...p, totalQty: p.qty });
           }
+          activeItems.push(p);
+          importedCount++;
+          totalStockAdded += p.qty;
         }
       }
 
       // 3. Single batch UPDATE for all existing medicines
       if (existingAgg.size > 0) {
         const ids: number[] = [];
-        const qtys: number[] = [];
+        const deltas: number[] = [];
         const sellings: number[] = [];
         const mrps: number[] = [];
         const barcodes: Array<string | null> = [];
         for (const [id, v] of existingAgg.entries()) {
           ids.push(id);
-          qtys.push(v.qty);
+          deltas.push(v.stockDelta);
           sellings.push(v.sellingPrice);
           mrps.push(v.mrp);
           barcodes.push(v.barcode);
+          updatedCount++;
         }
         await client.query(
           `UPDATE medicines AS m
-           SET current_stock = COALESCE(m.current_stock, 0) + v.qty,
+           SET current_stock = GREATEST(0, COALESCE(m.current_stock, 0) + v.delta),
                selling_price = COALESCE(NULLIF(v.selling_price, 0), m.selling_price),
                mrp = COALESCE(NULLIF(v.mrp, 0), m.mrp),
                barcode = COALESCE(m.barcode, v.barcode),
                updated_at = CURRENT_TIMESTAMP
            FROM UNNEST($1::int[], $2::int[], $3::numeric[], $4::numeric[], $5::text[])
-             AS v(id, qty, selling_price, mrp, barcode)
+             AS v(id, delta, selling_price, mrp, barcode)
            WHERE m.id = v.id AND m.pharmacy_id = $6`,
-          [ids, qtys, sellings, mrps, barcodes, pharmacyId]
+          [ids, deltas, sellings, mrps, barcodes, pharmacyId]
         );
       }
 
       // 4. Single batch INSERT for all new medicines
       if (newMedMap.size > 0) {
         const list = Array.from(newMedMap.values());
+        createdCount = list.length;
         const insertMedRes = await client.query(
           `INSERT INTO medicines (
             pharmacy_id, name, generic_name, category, strength, sku, barcode,
@@ -877,7 +977,9 @@ export class MedicineService {
           ]
         );
         for (const row of insertMedRes.rows) {
-          medIdByName.set(row.norm_name, row.id);
+          medIdByName.set(normalizeExact(row.norm_name), row.id);
+          const canon = normalizeCanonical(row.norm_name);
+          if (canon) medIdByCanon.set(canon, row.id);
         }
       }
 
@@ -893,13 +995,13 @@ export class MedicineService {
         barcode: string | null;
       }>();
 
-      for (const p of preparedItems) {
-        const medicineId = medIdByName.get(p.normName);
+      for (const p of activeItems) {
+        const medicineId = p.resolvedExistingId ?? medIdByName.get(p.normName) ?? medIdByCanon.get(p.canonName);
         if (!medicineId || !p.batchNo || p.qty <= 0) continue;
         const key = `${medicineId}|${p.batchNo}`;
         const existingBatch = batchMap.get(key);
         if (existingBatch) {
-          existingBatch.qty += p.qty;
+          existingBatch.qty = duplicateMode === 'replace' ? p.qty : existingBatch.qty + p.qty;
           existingBatch.purchasePrice = p.purchasePrice;
           existingBatch.mrp = p.mrp;
           existingBatch.sellingPrice = p.sellingPrice;
@@ -921,6 +1023,19 @@ export class MedicineService {
 
       if (batchMap.size > 0) {
         const batches = Array.from(batchMap.values());
+        const batchConflictUpdate =
+          duplicateMode === 'replace'
+            ? `SET quantity = EXCLUDED.quantity,
+                   available_quantity = EXCLUDED.available_quantity,
+                   stock = EXCLUDED.stock,
+                   expiry_date = COALESCE(EXCLUDED.expiry_date, medicine_batches.expiry_date),
+                   updated_at = CURRENT_TIMESTAMP`
+            : `SET quantity = medicine_batches.quantity + EXCLUDED.quantity,
+                   available_quantity = medicine_batches.available_quantity + EXCLUDED.available_quantity,
+                   stock = COALESCE(medicine_batches.stock, 0) + EXCLUDED.stock,
+                   expiry_date = COALESCE(EXCLUDED.expiry_date, medicine_batches.expiry_date),
+                   updated_at = CURRENT_TIMESTAMP`;
+
         await client.query(
           `INSERT INTO medicine_batches (
             pharmacy_id, medicine_id, batch_number, expiry_date,
@@ -932,11 +1047,7 @@ export class MedicineService {
             $2::int[], $3::text[], $4::date[], $5::int[], $6::numeric[], $7::numeric[], $8::numeric[], $9::text[]
           ) AS v(medicine_id, batch_number, expiry_date, qty, purchase_price, mrp, selling_price, barcode)
           ON CONFLICT (medicine_id, pharmacy_id, batch_number) DO UPDATE
-          SET quantity = medicine_batches.quantity + EXCLUDED.quantity,
-              available_quantity = medicine_batches.available_quantity + EXCLUDED.available_quantity,
-              stock = COALESCE(medicine_batches.stock, 0) + EXCLUDED.stock,
-              expiry_date = COALESCE(EXCLUDED.expiry_date, medicine_batches.expiry_date),
-              updated_at = CURRENT_TIMESTAMP`,
+          ${batchConflictUpdate}`,
           [
             pharmacyId,
             batches.map(b => b.medicineId),
@@ -956,7 +1067,12 @@ export class MedicineService {
         success: true,
         importedCount,
         totalStockAdded,
-        message: `Successfully imported ${importedCount} medicines (${totalStockAdded} total stock units)`
+        skippedCount,
+        createdCount,
+        updatedCount,
+        message: skippedCount > 0
+          ? `Imported ${importedCount} items (${createdCount} new, ${updatedCount} updated) and skipped ${skippedCount} duplicates.`
+          : `Successfully imported ${importedCount} medicines (${totalStockAdded} total stock units)`
       };
     } catch (error) {
       await client.query('ROLLBACK');

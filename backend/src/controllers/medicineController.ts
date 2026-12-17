@@ -68,12 +68,17 @@ export class MedicineController {
   static async bulkImport(req: Request, res: Response, next: NextFunction) {
     try {
       const pharmacyId = resolveScopedPharmacyId(req as AuthenticatedRequest);
-      const { items } = req.body;
+      const { items, duplicateMode } = req.body;
       if (!items || !Array.isArray(items) || items.length === 0) {
         return res.status(400).json({ error: 'Items array is required for bulk import' });
       }
 
-      const result = await MedicineService.bulkImportMedicines(pharmacyId, items);
+      const mode =
+        duplicateMode === 'skip' || duplicateMode === 'replace' || duplicateMode === 'add'
+          ? duplicateMode
+          : 'add';
+
+      const result = await MedicineService.bulkImportMedicines(pharmacyId, items, mode);
       res.status(200).json(result);
     } catch (error) {
       next(error);
