@@ -265,10 +265,7 @@ export class PurchaseController {
         // Insert purchase item
         const parsedItemTotal = parseFloat(item.total_amount);
         const itemTotal = Number.isFinite(parsedItemTotal) ? parsedItemTotal : (pPrice * itemQty);
-        const parsedRawGst = Number(item.gst_rate);
-        const itemGst = Number.isFinite(parsedRawGst) && [0, 5, 12, 18, 28].includes(parsedRawGst)
-          ? parsedRawGst
-          : normalizeGstRate(item.gst_rate);
+        const itemGst = normalizeGstRate(item.gst_rate);
         await client.query(
           `INSERT INTO purchase_items (
             purchase_invoice_id, medicine_id, batch_id, batch_number, expiry_date,
@@ -301,6 +298,95 @@ export class PurchaseController {
       await client.query('ROLLBACK');
       console.error('Error creating purchase:', error);
       res.status(400).json({ success: false, message: error.message || 'Server error creating purchase' });
+    } finally {
+      client.release();
+    }
+  }
+
+  static async recordPayment(req: AuthenticatedRequest, res: Response) {
+    const client = await pool.connect();
+    try {
+      const pharmacyId = req.user!.pharmacyId;
+      const purchaseId = parseInt(req.params.id, 10);
+      const rawAmount = parseFloat(req.body?.amount);
+      const mode = String(req.body?.payment_mode || 'CASH').trim().toUpperCase();
+      const reference = req.body?.reference ? String(req.body.reference).trim() : '';
+
+      if (!Number.isFinite(purchaseId) || purchaseId <= 0) {
+        return res.status(400).json({ success: false, message: 'Invalid purchase invoice ID' });
+      }
+      if (!Number.isFinite(rawAmount) || rawAmount <= 0) {
+        return res.status(400).json({ success: false, message: 'Payment amount must be greater than 0' });
+      }
+
+      await client.query('BEGIN');
+
+      const invRes = await client.query(
+        `SELECT id, supplier_id, invoice_number, grand_total, paid_amount, balance_amount, payment_status, notes
+         FROM purchase_invoices
+         WHERE id = $1 AND pharmacy_id = $2
+         FOR UPDATE`,
+        [purchaseId, pharmacyId]
+      );
+
+      if (invRes.rows.length === 0) {
+        await client.query('ROLLBACK');
+        return res.status(404).json({ success: false, message: 'Purchase invoice not found' });
+      }
+
+      const inv = invRes.rows[0];
+      const grandTotal = parseFloat(inv.grand_total || 0);
+      const prevPaid = parseFloat(inv.paid_amount || 0);
+      const prevBalance = Math.max(0, +(inv.balance_amount !== null && inv.balance_amount !== undefined ? parseFloat(inv.balance_amount) : (grandTotal - prevPaid)).toFixed(2));
+
+      if (prevBalance <= 0.01) {
+        await client.query('ROLLBACK');
+        return res.status(400).json({ success: false, message: 'This invoice is already fully paid' });
+      }
+
+      const appliedAmount = Math.min(+rawAmount.toFixed(2), prevBalance);
+      let newPaid = +(prevPaid + appliedAmount).toFixed(2);
+      let newBalance = Math.max(0, +(prevBalance - appliedAmount).toFixed(2));
+      let newStatus = 'PARTIAL';
+
+      if (newBalance <= 0.01) {
+        newBalance = 0;
+        newPaid = +grandTotal.toFixed(2);
+        newStatus = 'PAID';
+      }
+
+      const dateLabel = new Date().toISOString().split('T')[0];
+      const paymentEntry = `[Paid ₹${appliedAmount.toFixed(2)} via ${mode}${reference ? ` (${reference})` : ''} on ${dateLabel}]`;
+      const updatedNotes = inv.notes ? `${inv.notes}\n${paymentEntry}` : paymentEntry;
+
+      const updatedInv = await client.query(
+        `UPDATE purchase_invoices
+         SET paid_amount = $1,
+             balance_amount = $2,
+             payment_status = $3,
+             notes = $4,
+             updated_at = NOW()
+         WHERE id = $5 AND pharmacy_id = $6
+         RETURNING *`,
+        [newPaid, newBalance, newStatus, updatedNotes, purchaseId, pharmacyId]
+      );
+
+      if (inv.supplier_id && appliedAmount > 0) {
+        await client.query(
+          `UPDATE suppliers
+           SET current_balance = GREATEST(0, COALESCE(current_balance, 0) - $1),
+               updated_at = NOW()
+           WHERE id = $2 AND pharmacy_id = $3`,
+          [appliedAmount, inv.supplier_id, pharmacyId]
+        );
+      }
+
+      await client.query('COMMIT');
+      return res.json({ success: true, data: updatedInv.rows[0] });
+    } catch (error: any) {
+      await client.query('ROLLBACK');
+      console.error('Error recording purchase payment:', error);
+      return res.status(500).json({ success: false, message: error.message || 'Failed to record payment' });
     } finally {
       client.release();
     }

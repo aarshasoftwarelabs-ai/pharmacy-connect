@@ -17,6 +17,7 @@ router.get('/', requirePermission('PURCHASES_VIEW'), PurchaseController.getPurch
 router.get('/:id', requirePermission('PURCHASES_VIEW'), PurchaseController.getPurchaseById);
 router.get('/:id/items', requirePermission('PURCHASES_VIEW'), PurchaseController.getPurchaseItems);
 router.post('/', requirePermission('PURCHASES_CREATE'), PurchaseController.createPurchase);
+router.post('/:id/pay', requirePermission('PURCHASES_CREATE'), PurchaseController.recordPayment);
 router.post('/:id/cancel', requirePermission('PURCHASES_CANCEL'), PurchaseController.cancelPurchase);
 
 export default router;

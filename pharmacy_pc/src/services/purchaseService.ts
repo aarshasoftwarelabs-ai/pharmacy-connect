@@ -87,6 +87,19 @@ export class PurchaseService {
     return data.data;
   }
 
+  static async recordPayment(
+    id: number,
+    payload: { amount: number; payment_mode?: string; reference?: string }
+  ) {
+    const res = await apiFetch(`${API_BASE_URL}/purchases/${id}/pay`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'Failed to record payment');
+    return data.data;
+  }
+
   static async scanBill(file: File) {
     const uploadFile = await compressBillImageForUpload(file);
     const formData = new FormData();

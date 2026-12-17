@@ -93,6 +93,14 @@ export default function Purchases() {
   const [viewItems, setViewItems] = useState<any[]>([]);
   const [loadingItems, setLoadingItems] = useState(false);
 
+  // Record Balance Payment Modal
+  const [payTarget, setPayTarget] = useState<any | null>(null);
+  const [payInputAmount, setPayInputAmount] = useState<number>(0);
+  const [payMode, setPayMode] = useState<'CASH' | 'UPI' | 'BANK_TRANSFER' | 'CHEQUE'>('CASH');
+  const [payReference, setPayReference] = useState('');
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState('');
+
   // Invoice Form State
   const [supplierId, setSupplierId] = useState('');
   const [invoiceNumber, setInvoiceNumber] = useState('');
@@ -621,6 +629,53 @@ export default function Purchases() {
       console.error(err);
     } finally {
       setLoadingItems(false);
+    }
+  };
+
+  const openPayModal = (purchase: any) => {
+    const remaining = Math.max(0, parseFloat(purchase?.balance_amount || 0));
+    setPayTarget(purchase);
+    setPayInputAmount(remaining);
+    setPayMode('CASH');
+    setPayReference('');
+    setPayError('');
+  };
+
+  const handleRecordPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!payTarget) return;
+    if (!payInputAmount || payInputAmount <= 0) {
+      setPayError('Please enter a payment amount greater than ₹0');
+      return;
+    }
+
+    try {
+      setPaying(true);
+      setPayError('');
+      const updated = await PurchaseService.recordPayment(payTarget.id, {
+        amount: payInputAmount,
+        payment_mode: payMode,
+        reference: payReference.trim() || undefined,
+      });
+
+      if (viewInvoice && viewInvoice.id === payTarget.id && updated) {
+        setViewInvoice({
+          ...viewInvoice,
+          paid_amount: updated.paid_amount,
+          balance_amount: updated.balance_amount,
+          payment_status: updated.payment_status,
+          notes: updated.notes,
+        });
+      }
+
+      setPayTarget(null);
+      setSuccessMsg(`✅ Payment of ₹${payInputAmount.toFixed(2)} recorded for ${payTarget.invoice_number}!`);
+      setTimeout(() => setSuccessMsg(''), 4000);
+      await fetchInitial();
+    } catch (err: any) {
+      setPayError(err.message || 'Failed to record payment');
+    } finally {
+      setPaying(false);
     }
   };
 
@@ -1192,14 +1247,27 @@ export default function Purchases() {
 
                       {/* Action */}
                       <td className="px-6 py-4 text-right">
-                        <button
-                          onClick={() => handleOpenView(p)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 hover:bg-pharmacy-50 text-slate-600 hover:text-pharmacy-700 border border-slate-200 rounded-xl text-xs font-bold transition-all"
-                          title="View Tax Invoice Details"
-                        >
-                          <Eye className="w-3.5 h-3.5" />
-                          View Bill
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-2">
+                          {balanceNum > 0.01 && (
+                            <button
+                              type="button"
+                              onClick={() => openPayModal(p)}
+                              className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all"
+                              title="Record due payment for this invoice"
+                            >
+                              <DollarSign className="w-3.5 h-3.5" />
+                              Pay Due
+                            </button>
+                          )}
+                          <button
+                            onClick={() => handleOpenView(p)}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 hover:bg-pharmacy-50 text-slate-600 hover:text-pharmacy-700 border border-slate-200 rounded-xl text-xs font-bold transition-all"
+                            title="View Tax Invoice Details"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            View Bill
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -2079,7 +2147,17 @@ export default function Purchases() {
             </div>
 
             {/* Modal Footer */}
-            <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex justify-end shrink-0">
+            <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-3 shrink-0">
+              {parseFloat(viewInvoice.balance_amount || 0) > 0.01 && (
+                <button
+                  type="button"
+                  onClick={() => openPayModal(viewInvoice)}
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
+                >
+                  <DollarSign className="w-3.5 h-3.5" />
+                  Record Payment (₹{parseFloat(viewInvoice.balance_amount || 0).toFixed(2)})
+                </button>
+              )}
               <button
                 onClick={() => setViewInvoice(null)}
                 className="px-5 py-2 bg-slate-800 text-white rounded-xl text-xs font-bold hover:bg-slate-900 transition-colors"
@@ -2087,6 +2165,129 @@ export default function Purchases() {
                 Close Invoice
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* 7. Record Supplier Due Payment Modal */}
+      {payTarget && (
+        <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-[60] p-4">
+          <div className="bg-white rounded-3xl shadow-2xl w-full max-w-md overflow-hidden border border-slate-100 animate-in fade-in zoom-in-95 duration-150">
+            <div className="px-6 py-4 bg-gradient-to-r from-emerald-700 to-teal-700 text-white flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-bold">Record Supplier Payment</h3>
+                <p className="text-xs text-emerald-100">
+                  {payTarget.invoice_number} • {payTarget.supplier_name}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPayTarget(null)}
+                className="p-1.5 rounded-lg text-emerald-100 hover:text-white hover:bg-white/10 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleRecordPayment} className="p-6 space-y-4">
+              {payError && (
+                <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700 font-semibold flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-red-500" />
+                  <span>{payError}</span>
+                </div>
+              )}
+
+              <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-200/80 grid grid-cols-3 gap-2 text-center text-xs">
+                <div>
+                  <span className="text-slate-400 block text-[10px] font-bold uppercase">Grand Total</span>
+                  <span className="font-bold text-slate-800">₹{parseFloat(payTarget.grand_total || 0).toFixed(2)}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px] font-bold uppercase">Already Paid</span>
+                  <span className="font-bold text-emerald-700">₹{parseFloat(payTarget.paid_amount || 0).toFixed(2)}</span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block text-[10px] font-bold uppercase">Balance Due</span>
+                  <span className="font-black text-red-600">₹{parseFloat(payTarget.balance_amount || 0).toFixed(2)}</span>
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-bold text-slate-700">Amount Paying (₹)</label>
+                  <button
+                    type="button"
+                    onClick={() => setPayInputAmount(Math.max(0, parseFloat(payTarget.balance_amount || 0)))}
+                    className="text-[11px] font-bold text-emerald-700 hover:underline"
+                  >
+                    Fill Full Balance
+                  </button>
+                </div>
+                <input
+                  type="number"
+                  step="0.01"
+                  min={0.01}
+                  max={Math.max(0.01, parseFloat(payTarget.balance_amount || 0))}
+                  required
+                  value={payInputAmount || ''}
+                  onChange={e => setPayInputAmount(Math.max(0, parseFloat(e.target.value) || 0))}
+                  className="w-full border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm font-bold text-slate-900 focus:ring-2 focus:ring-emerald-500 outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Payment Mode</label>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {[
+                    { id: 'CASH', label: 'Cash' },
+                    { id: 'UPI', label: 'UPI' },
+                    { id: 'BANK_TRANSFER', label: 'Bank' },
+                    { id: 'CHEQUE', label: 'Cheque' },
+                  ].map(m => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => setPayMode(m.id as any)}
+                      className={`py-2 rounded-xl text-xs font-bold border transition-all ${
+                        payMode === m.id
+                          ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Reference / UTR / Note (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="e.g. GPay UTR 4123... or Cheque #8812"
+                  value={payReference}
+                  onChange={e => setPayReference(e.target.value)}
+                  className="w-full border border-slate-300 rounded-xl px-3.5 py-2 text-xs focus:ring-2 focus:ring-emerald-500 outline-none"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setPayTarget(null)}
+                  className="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-xl text-xs font-bold transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={paying}
+                  className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-colors disabled:opacity-60"
+                >
+                  {paying ? 'Recording...' : 'Confirm Payment'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

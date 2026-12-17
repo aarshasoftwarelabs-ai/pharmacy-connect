@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { PharmacyService } from '../services/pharmacyService';
+import { PharmacyService, SubscriptionSummary } from '../services/pharmacyService';
 import { PaymentService } from '../services/paymentService';
 import { BillingService } from '../services/billingService';
 import { testPrintThermalReceipt } from '../utils/printUtils';
@@ -71,7 +71,7 @@ const SUBSCRIPTION_PLANS: SubscriptionPlanConfig[] = [
     ctaLabel: 'Select Mobile Pass',
     variant: 'mobile',
     features: [
-      { text: 'Unlimited Smartphone Billing' },
+      { text: 'Unlimited Smartphone POS Billing' },
       { text: 'Bluetooth Thermal Printer Support' },
       { text: 'Camera Barcode & Expiry Alerts' },
       { text: 'WhatsApp Digital Receipts', highlight: true },
@@ -87,10 +87,11 @@ const SUBSCRIPTION_PLANS: SubscriptionPlanConfig[] = [
     ctaLabel: 'Select Monthly',
     variant: 'default',
     features: [
-      { text: 'Unlimited PC & POS Billing' },
-      { text: 'Thermal Printer Support' },
-      { text: 'Basic Sales & GST Reports' },
-      { text: 'Mobile App Access (1 Phone Terminal)', highlight: true },
+      { text: 'Unlimited PC POS + Offline Billing' },
+      { text: '80mm / 58mm / A4 Thermal Print' },
+      { text: 'Sales, Stock & 5% / 12% GST Reports' },
+      { text: 'WhatsApp Digital Bill Receipts' },
+      { text: 'Mobile App Access (1 Phone)', highlight: true },
     ],
   },
   {
@@ -106,9 +107,10 @@ const SUBSCRIPTION_PLANS: SubscriptionPlanConfig[] = [
     variant: 'default',
     features: [
       { text: 'Everything in Monthly Pro' },
-      { text: 'Smart Inventory & Expiry Returns' },
+      { text: 'AI Purchase Bill Scan (3-sec OCR)', highlight: true },
+      { text: 'CA-Ready GSTR-1/2/3B Excel & JSON' },
+      { text: 'Supplier Pay Due & Expiry Returns' },
       { text: 'FDCA Schedule H1 Digital Register' },
-      { text: 'Mobile App + Cloud Sync', highlight: true },
     ],
   },
   {
@@ -119,15 +121,15 @@ const SUBSCRIPTION_PLANS: SubscriptionPlanConfig[] = [
     periodLabel: '/yr',
     durationMonths: 12,
     badge: 'Best Value',
-    subBadge: 'Just ₹16/day',
+    subBadge: 'Just ₹16/day • Most Popular',
     ctaLabel: 'Upgrade to Yearly',
     variant: 'featured',
     features: [
       { text: 'Everything in Half-Yearly Pro' },
-      { text: 'Smart Inventory (AI) & Trends' },
-      { text: 'Mobile App + Multi-Device Cloud Sync', highlight: true },
+      { text: 'Multi-Device Cloud Sync + Mobile', highlight: true },
       { text: 'Staff Phone Barcode Scanners' },
-      { text: 'Priority Support' },
+      { text: 'Auto Low-Stock Reorder Alerts' },
+      { text: 'Priority WhatsApp & Call Support' },
     ],
   },
   {
@@ -138,14 +140,33 @@ const SUBSCRIPTION_PLANS: SubscriptionPlanConfig[] = [
     periodLabel: 'once',
     ctaLabel: 'Get Lifetime Deal',
     variant: 'dark',
+    badge: 'One-Time',
     features: [
-      { text: 'Lifetime PC & Cloud Access' },
-      { text: 'No Recurring Renewal Fees' },
-      { text: 'Lifetime Mobile App & Real-Time Sync', highlight: true },
+      { text: 'Lifetime PC, Mobile & Cloud Sync', highlight: true },
+      { text: 'Zero Annual Renewal Fees' },
+      { text: 'All AI Tools & CA GST Exports' },
       { text: 'Unlimited Staff Scanner Seats' },
       { text: 'All Future Updates & VIP Support' },
     ],
   },
+];
+
+const FEATURE_COMPARISON_ROWS: Array<{
+  feature: string;
+  mobile: boolean | string;
+  monthly: boolean | string;
+  halfYearly: boolean | string;
+  yearly: boolean | string;
+  lifetime: boolean | string;
+}> = [
+  { feature: 'PC Desktop POS & Thermal Print', mobile: false, monthly: true, halfYearly: true, yearly: true, lifetime: true },
+  { feature: 'Offline Billing + Cloud Auto Sync', mobile: true, monthly: true, halfYearly: true, yearly: true, lifetime: true },
+  { feature: 'AI Purchase Bill Scan (3-sec OCR)', mobile: false, monthly: false, halfYearly: true, yearly: true, lifetime: true },
+  { feature: 'CA-Ready GSTR-1, 2 & 3B (Excel + JSON)', mobile: false, monthly: 'Basic', halfYearly: true, yearly: true, lifetime: true },
+  { feature: 'Supplier Ledger, Pay Due & Expiry Returns', mobile: false, monthly: true, halfYearly: true, yearly: true, lifetime: true },
+  { feature: 'FDCA Schedule H1 Statutory Register', mobile: false, monthly: false, halfYearly: true, yearly: true, lifetime: true },
+  { feature: 'WhatsApp Digital Receipts & Alerts', mobile: true, monthly: true, halfYearly: true, yearly: true, lifetime: true },
+  { feature: 'Staff Phone Barcode Scanners', mobile: '1 Device', monthly: '1 Device', halfYearly: '2 Devices', yearly: 'Multi-Device', lifetime: 'Unlimited' },
 ];
 
 const DEFAULT_SETTINGS: SettingsState = {
@@ -178,6 +199,8 @@ export default function Settings() {
   const [isEarlyAdopter, setIsEarlyAdopter] = useState<boolean>(true); // default true before load
   const [spotsLeft, setSpotsLeft] = useState<number>(3);
   const [profile, setProfile] = useState<any>(null);
+  const [subSummary, setSubSummary] = useState<SubscriptionSummary | null>(null);
+  const [showCompareTable, setShowCompareTable] = useState<boolean>(false);
 
   // Hardware & POS Printer states
   const [installedPrinters, setInstalledPrinters] = useState<Array<{ name: string; displayName?: string; isDefault: boolean }>>([]);
@@ -365,8 +388,12 @@ export default function Settings() {
     const fetchProfile = async () => {
       try {
         const pId = getPharmacyId();
-        const data = await PharmacyService.getPharmacyProfile(pId);
+        const [data, summary] = await Promise.all([
+          PharmacyService.getPharmacyProfile(pId),
+          PharmacyService.getSubscriptionStatus(pId),
+        ]);
         setProfile(data);
+        if (summary) setSubSummary(summary);
       } catch (e) {
         console.error('Failed to load pharmacy profile in settings', e);
       }
@@ -607,12 +634,53 @@ export default function Settings() {
             )}
             
             <div className="p-4 sm:p-6">
-              <div className="flex items-center mb-6">
-                <Crown className="w-6 h-6 mr-3 text-amber-500" />
-                <div>
-                  <h3 className="text-lg font-bold text-slate-800">Subscription & Plans</h3>
-                  <p className="text-sm text-slate-500">Upgrade to unlock Smart Inventory, Unlimited Billing & Analytics.</p>
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
+                <div className="flex items-center">
+                  <div className="w-11 h-11 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-center mr-3.5 shrink-0">
+                    <Crown className="w-6 h-6 text-amber-500" />
+                  </div>
+                  <div>
+                    <h3 className="text-lg font-extrabold text-slate-900">Subscription & Plans</h3>
+                    <p className="text-xs sm:text-sm text-slate-500">
+                      Upgrade to unlock AI Bill Scan, CA GST JSON, Unlimited Billing & Multi-Device Sync.
+                    </p>
+                  </div>
                 </div>
+
+                {subSummary && (
+                  <div
+                    className={`inline-flex items-center gap-2.5 px-4 py-2 rounded-2xl border text-xs font-bold shrink-0 ${
+                      subSummary.status === 'EXPIRED'
+                        ? 'bg-red-50 border-red-200 text-red-700'
+                        : subSummary.status === 'EXPIRING_SOON' || subSummary.status === 'GRACE_PERIOD'
+                          ? 'bg-amber-50 border-amber-200 text-amber-800'
+                          : 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                    }`}
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        subSummary.status === 'EXPIRED'
+                          ? 'bg-red-500'
+                          : subSummary.status === 'EXPIRING_SOON' || subSummary.status === 'GRACE_PERIOD'
+                            ? 'bg-amber-500 animate-pulse'
+                            : 'bg-emerald-500'
+                      }`}
+                    />
+                    <div>
+                      <span className="font-extrabold">{subSummary.planName || 'Active Plan'}</span>
+                      {subSummary.planType !== 'LIFETIME' && (
+                        <span className="ml-1.5 font-semibold opacity-85">
+                          {subSummary.daysRemaining > 0
+                            ? `• ${subSummary.daysRemaining} Days Left`
+                            : '• Expired'}
+                          {subSummary.subscriptionEndDate
+                            ? ` (Valid till ${new Date(subSummary.subscriptionEndDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })})`
+                            : ''}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {profile?.planType === 'MOBILE_YEARLY' && (
@@ -624,7 +692,7 @@ export default function Settings() {
                     <div>
                       <div className="flex items-center gap-2">
                         <span className="font-extrabold text-base text-amber-900">Current Plan: Mobile-Only Pro (₹1,499/Year)</span>
-                        <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-amber-200 text-amber-900 border border-amber-300">📱 Mobile Phone Only</span>
+                        <span className="text-[10px] font-black uppercase px-2.5 py-0.5 rounded-full bg-amber-200 text-amber-900 border border-amber-300">Mobile Phone Only</span>
                       </div>
                       <p className="text-xs sm:text-sm text-amber-800 mt-1 leading-relaxed">
                         This account is on the ₹1,499 Mobile-Only plan designed for mobile-first stores without a PC or laptop. To run the desktop software and direct thermal printing on PC or Laptop, please choose a PC plan below.
@@ -634,29 +702,25 @@ export default function Settings() {
                 </div>
               )}
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-5 pt-3">
-                {SUBSCRIPTION_PLANS.map((plan) => {
+              {/* Primary 4 PC Plans Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5 pt-2">
+                {SUBSCRIPTION_PLANS.filter((p) => p.id !== 'MOBILE_YEARLY').map((plan) => {
                   const isCurrentPlan = profile?.planType === plan.id;
                   const isFeatured = plan.variant === 'featured';
                   const isDark = plan.variant === 'dark';
-                  const isMobile = plan.variant === 'mobile';
                   const displayPrice = isEarlyAdopter ? plan.earlyPrice : plan.price;
 
                   const cardClass = isDark
-                    ? 'border border-slate-200 bg-slate-900 text-white hover:border-amber-300'
+                    ? 'border border-slate-800 bg-gradient-to-b from-slate-900 via-slate-900 to-slate-950 text-white hover:border-amber-400/70 shadow-lg'
                     : isFeatured
-                      ? 'border-2 border-pharmacy-500 bg-pharmacy-50 shadow-md lg:-translate-y-1.5 z-10'
-                      : isMobile
-                        ? 'border border-amber-200 bg-amber-50/40 hover:border-amber-400'
-                        : 'border border-slate-200 bg-white hover:border-pharmacy-300';
+                      ? 'border-2 border-pharmacy-500 bg-gradient-to-b from-pharmacy-50/90 via-white to-emerald-50/40 shadow-lg shadow-pharmacy-500/10 xl:-translate-y-1.5 z-10'
+                      : 'border border-slate-200 bg-white hover:border-pharmacy-300 hover:shadow-md';
 
                   const buttonClass = isDark
                     ? 'bg-amber-500 text-slate-900 hover:bg-amber-400 shadow-lg shadow-amber-500/20'
                     : isFeatured
-                      ? 'bg-pharmacy-600 hover:bg-pharmacy-700 text-white shadow-sm shadow-pharmacy-500/30'
-                      : isMobile
-                        ? 'bg-amber-600 hover:bg-amber-700 text-white shadow-sm'
-                        : 'border-2 border-slate-200 text-slate-700 hover:bg-slate-50';
+                      ? 'bg-pharmacy-600 hover:bg-pharmacy-700 text-white shadow-md shadow-pharmacy-500/30'
+                      : 'border-2 border-slate-200 text-slate-700 hover:border-pharmacy-400 hover:text-pharmacy-700 hover:bg-pharmacy-50/50';
 
                   return (
                     <div
@@ -669,11 +733,11 @@ export default function Settings() {
 
                       {plan.badge && (
                         <span
-                          className={`self-start mb-2 px-3 py-0.5 rounded-full text-[11px] font-bold tracking-wider uppercase ${
+                          className={`self-start mb-2.5 px-3 py-0.5 rounded-full text-[11px] font-bold tracking-wider uppercase ${
                             isFeatured
                               ? 'bg-pharmacy-600 text-white'
-                              : isMobile
-                                ? 'bg-amber-200 text-amber-900'
+                              : isDark
+                                ? 'bg-amber-500/20 text-amber-300 border border-amber-400/30'
                                 : 'bg-emerald-100 text-emerald-800 border border-emerald-200'
                           }`}
                         >
@@ -683,14 +747,12 @@ export default function Settings() {
 
                       <div className="flex items-center justify-between gap-2 mb-2 relative z-10">
                         <h4
-                          className={`font-semibold text-sm uppercase tracking-wider ${
+                          className={`font-bold text-sm uppercase tracking-wider ${
                             isDark
                               ? 'text-amber-400'
                               : isFeatured
                                 ? 'text-pharmacy-700'
-                                : isMobile
-                                  ? 'text-amber-800'
-                                  : 'text-slate-500'
+                                : 'text-slate-600'
                           }`}
                         >
                           {plan.title}
@@ -705,40 +767,38 @@ export default function Settings() {
                       <div className="mb-4 relative z-10">
                         {isEarlyAdopter ? (
                           <div className="flex flex-col">
-                            <span className="text-sm text-slate-400 line-through font-medium">
+                            <span className="text-xs text-slate-400 line-through font-medium">
                               ₹{plan.price.toLocaleString('en-IN')}
                             </span>
-                            <div>
-                              <span className={`text-3xl font-bold ${isDark ? 'text-white' : isFeatured ? 'text-slate-900' : 'text-slate-800'}`}>
+                            <div className="flex items-baseline gap-1">
+                              <span className={`text-3xl font-extrabold ${isDark ? 'text-white' : 'text-slate-900'}`}>
                                 ₹{displayPrice.toLocaleString('en-IN')}
                               </span>
-                              <span className={`text-sm ${isDark ? 'text-slate-400' : 'text-slate-500'}`}> {plan.periodLabel}</span>
+                              <span className={`text-xs font-medium ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                                {plan.periodLabel}
+                              </span>
                             </div>
                           </div>
                         ) : (
-                          <div>
-                            <span className={`text-3xl font-bold ${isDark ? 'text-white' : isFeatured ? 'text-slate-900' : 'text-slate-800'}`}>
+                          <div className="flex items-baseline gap-1">
+                            <span className={`text-3xl font-extrabold ${isDark ? 'text-white' : 'text-slate-900'}`}>
                               ₹{plan.price.toLocaleString('en-IN')}
                             </span>
-                            <span className={`text-sm ${isDark ? 'text-slate-400' : 'text-slate-500'}`}> {plan.periodLabel}</span>
+                            <span className={`text-xs font-medium ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                              {plan.periodLabel}
+                            </span>
                           </div>
                         )}
                         {plan.subBadge && (
                           <div className="mt-2">
-                            <span
-                              className={`text-xs font-bold px-2.5 py-1 rounded-md border ${
-                                isMobile
-                                  ? 'text-amber-800 bg-amber-100 border-amber-200'
-                                  : 'text-pharmacy-700 bg-pharmacy-100 border-pharmacy-200'
-                              }`}
-                            >
+                            <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-md border text-pharmacy-700 bg-pharmacy-100/80 border-pharmacy-200 inline-block">
                               {plan.subBadge}
                             </span>
                           </div>
                         )}
                       </div>
 
-                      <ul className={`space-y-2.5 mb-6 flex-1 text-sm relative z-10 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                      <ul className={`space-y-2.5 mb-6 flex-1 text-xs sm:text-[13px] relative z-10 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
                         {plan.features.map((feat, idx) => (
                           <li
                             key={idx}
@@ -755,14 +815,15 @@ export default function Settings() {
                                 isDark ? 'text-amber-400' : isFeatured ? 'text-pharmacy-600' : 'text-emerald-500'
                               }`}
                             />
-                            {feat.text}
+                            <span>{feat.text}</span>
                           </li>
                         ))}
                       </ul>
 
                       <button
+                        type="button"
                         onClick={() => handlePaymentClick(plan)}
-                        className={`mt-auto w-full py-2.5 rounded-xl text-sm font-bold transition-colors relative z-10 ${buttonClass}`}
+                        className={`mt-auto w-full py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all relative z-10 ${buttonClass}`}
                       >
                         {isCurrentPlan ? 'Renew / Extend' : plan.ctaLabel}
                       </button>
@@ -770,10 +831,124 @@ export default function Settings() {
                   );
                 })}
               </div>
-              
-              <div className="mt-6 flex flex-col sm:flex-row items-center justify-center text-xs text-slate-500 bg-slate-50 py-3 px-4 rounded-xl border border-slate-100 text-center sm:text-left">
-                <CreditCard className="w-5 h-5 mb-2 sm:mb-0 sm:mr-3 text-slate-400" />
-                Payments are securely processed via Razorpay/Stripe. Upgrade anytime, no hidden charges.
+
+              {/* Dedicated Horizontal Mobile-Only Banner */}
+              {(() => {
+                const mobilePlan = SUBSCRIPTION_PLANS.find((p) => p.id === 'MOBILE_YEARLY');
+                if (!mobilePlan) return null;
+                const isCurrentMobile = profile?.planType === mobilePlan.id;
+                const mobilePrice = isEarlyAdopter ? mobilePlan.earlyPrice : mobilePlan.price;
+
+                return (
+                  <div className="mt-5 rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50/90 via-orange-50/40 to-white p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                    <div className="flex items-start sm:items-center gap-3.5">
+                      <div className="w-11 h-11 rounded-2xl bg-amber-100 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
+                        <Smartphone className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h4 className="font-extrabold text-sm text-amber-950 uppercase tracking-wide">
+                            {mobilePlan.title}
+                          </h4>
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-200/80 text-amber-900">
+                            No PC / Laptop Needed
+                          </span>
+                          {isCurrentMobile && (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase bg-emerald-100 text-emerald-800 border border-emerald-200">
+                              Active
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-xs text-amber-900/80">
+                          {mobilePlan.features.map((f, i) => (
+                            <span key={i} className="inline-flex items-center gap-1 font-medium">
+                              <Check className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                              {f.text}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between lg:justify-end gap-4 shrink-0 border-t lg:border-t-0 pt-3 lg:pt-0 border-amber-200/60">
+                      <div className="text-left lg:text-right">
+                        {isEarlyAdopter && (
+                          <span className="text-xs text-slate-400 line-through block">
+                            ₹{mobilePlan.price.toLocaleString('en-IN')}
+                          </span>
+                        )}
+                        <div className="flex items-baseline gap-1">
+                          <span className="text-2xl font-extrabold text-slate-900">
+                            ₹{mobilePrice.toLocaleString('en-IN')}
+                          </span>
+                          <span className="text-xs text-slate-500">{mobilePlan.periodLabel}</span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handlePaymentClick(mobilePlan)}
+                        className="px-4 py-2.5 rounded-xl text-xs font-bold bg-amber-600 hover:bg-amber-700 text-white shadow-sm transition-colors whitespace-nowrap"
+                      >
+                        {isCurrentMobile ? 'Renew Mobile Pass' : mobilePlan.ctaLabel}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {/* Expandable Feature Comparison Matrix */}
+              <div className="mt-5">
+                <button
+                  type="button"
+                  onClick={() => setShowCompareTable((prev) => !prev)}
+                  className="w-full py-2.5 px-4 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 flex items-center justify-center gap-2 transition-colors"
+                >
+                  <span>{showCompareTable ? 'Hide Feature Comparison' : 'Compare All Features (PC vs Mobile Plans)'}</span>
+                  <ChevronDown className={`w-4 h-4 transition-transform ${showCompareTable ? 'rotate-180' : ''}`} />
+                </button>
+
+                {showCompareTable && (
+                  <div className="mt-3 border border-slate-200 rounded-2xl overflow-x-auto bg-white shadow-sm">
+                    <table className="w-full text-xs">
+                      <thead className="bg-slate-50 border-b border-slate-200">
+                        <tr>
+                          <th className="text-left px-4 py-3 font-bold text-slate-700">Included Capability</th>
+                          <th className="text-center px-3 py-3 font-bold text-amber-800">Mobile-Only</th>
+                          <th className="text-center px-3 py-3 font-bold text-slate-700">Monthly</th>
+                          <th className="text-center px-3 py-3 font-bold text-slate-700">Half-Yearly</th>
+                          <th className="text-center px-3 py-3 font-bold text-pharmacy-700 bg-pharmacy-50/60">Yearly</th>
+                          <th className="text-center px-3 py-3 font-bold text-slate-900">Lifetime</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {FEATURE_COMPARISON_ROWS.map((row) => {
+                          const renderCell = (val: boolean | string) => {
+                            if (val === true) return <Check className="w-4 h-4 text-emerald-600 mx-auto" />;
+                            if (val === false) return <span className="text-slate-300 font-bold">—</span>;
+                            return <span className="font-semibold text-slate-700">{val}</span>;
+                          };
+                          return (
+                            <tr key={row.feature} className="hover:bg-slate-50/60">
+                              <td className="px-4 py-2.5 font-semibold text-slate-800">{row.feature}</td>
+                              <td className="px-3 py-2.5 text-center">{renderCell(row.mobile)}</td>
+                              <td className="px-3 py-2.5 text-center">{renderCell(row.monthly)}</td>
+                              <td className="px-3 py-2.5 text-center">{renderCell(row.halfYearly)}</td>
+                              <td className="px-3 py-2.5 text-center bg-pharmacy-50/30">{renderCell(row.yearly)}</td>
+                              <td className="px-3 py-2.5 text-center">{renderCell(row.lifetime)}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+
+              <div className="mt-5 flex flex-col sm:flex-row items-center justify-center text-xs text-slate-500 bg-slate-50 py-3 px-4 rounded-xl border border-slate-100 text-center sm:text-left">
+                <CreditCard className="w-4 h-4 mb-1.5 sm:mb-0 sm:mr-2.5 text-slate-400 shrink-0" />
+                <span>
+                  Secure payments via <strong>Razorpay</strong> (UPI / GPay / PhonePe, Cards & NetBanking) • Instant activation • GST invoice available.
+                </span>
               </div>
             </div>
           </div>

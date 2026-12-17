@@ -4,7 +4,7 @@ import { liveScanService } from './liveScanService';
 import { getIo } from '../socket';
 
 const ALLOWED_CATEGORIES = ['Tablets', 'Capsules', 'Syrups', 'Injections', 'Ointments', 'Drops', 'Inhalers', 'Others'] as const;
-const ALLOWED_GST_RATES = [5, 18] as const;
+const ALLOWED_GST_RATES = [5, 12] as const;
 const GEMINI_FLASH_MODELS = [
   'gemini-3-flash-preview',
   'gemini-3.8-flash',
@@ -31,7 +31,7 @@ function normalizeCategory(raw: any): string {
 
 export function normalizeGstRate(raw: any): number {
   const num = Number(raw);
-  if (num === 18 || num === 28) return 18;
+  if (num === 12 || num === 18 || num === 28) return 12;
   return 5;
 }
 
@@ -1189,7 +1189,7 @@ Return ONLY a valid JSON object (no markdown) with accurate pharmacological meta
   "dosageForm": "string (e.g. 'Tablet', 'Capsule', 'Syrup', 'Cream', 'Injection')",
   "packSize": "string (standard retail strip/pack size in India, e.g. '10 tablets', '15 tablets', '1 bottle', or '')",
   "hsnCode": "string (Indian GST HSN code, usually '30049099', '30041010', '30042099', or '21069099' for nutraceuticals)",
-  "gstRate": 5 | 18 (supported Indian GST slabs in DavaSetu: 5 for medicines/pharma, 18 for nutraceuticals/cosmeceuticals/supplements),
+  "gstRate": 5 | 12 (supported Indian GST slabs in DavaSetu: 5 for standard medicines/pharma, 12 for nutraceuticals/cosmeceuticals/supplements/special pharma),
   "prescriptionRequired": boolean (true for Schedule H/H1/antibiotics/cardiac/chronic Rx drugs, false for OTC),
   "isScheduleH1": boolean (true ONLY for Indian CDSCO Schedule H1 antibiotics/anti-TB/habit-forming drugs like Azithromycin, Cefixime, Levofloxacin, Alprazolam, Tramadol, Zolpidem, etc.)
 }`;
