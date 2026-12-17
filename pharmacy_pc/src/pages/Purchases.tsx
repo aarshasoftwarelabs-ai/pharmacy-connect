@@ -76,6 +76,7 @@ export default function Purchases() {
 
   // AI Scanning state
   const [scanning, setScanning] = useState(false);
+  const [scannedSupplierName, setScannedSupplierName] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const fetchInitial = async () => {
@@ -236,6 +237,7 @@ export default function Purchases() {
     setMrp(0);
     setGstRate(DEFAULT_GST_RATE);
     setItemDiscount(0);
+    setScannedSupplierName(null);
   };
 
   const handleOpenAdd = () => {
@@ -332,6 +334,15 @@ export default function Purchases() {
       setError('Please add at least one medicine item to the invoice');
       return;
     }
+    const invalidItem = items.find(
+      it => !it.medicine_name?.trim() || !it.batch_number?.trim() || !it.expiry_date?.trim() || (it.quantity + it.free_quantity) <= 0
+    );
+    if (invalidItem) {
+      setError(
+        `Missing required details for "${invalidItem.medicine_name || 'Item'}": please verify Batch Number, Expiry Date, and Quantity.`
+      );
+      return;
+    }
 
     try {
       setError('');
@@ -376,24 +387,46 @@ export default function Purchases() {
       setError('');
       const data = await PurchaseService.scanBill(file);
 
-      if (data.supplier_name) {
-        const found = suppliers.find(s => s.supplier_name.toLowerCase().includes(data.supplier_name.toLowerCase()));
-        if (found) setSupplierId(found.id.toString());
+      resetForm();
+
+      const rawSupplier = data?.supplier_name ? String(data.supplier_name).trim() : '';
+      if (rawSupplier) {
+        const qSup = rawSupplier.toLowerCase();
+        const exactSup = suppliers.find(s => (s.supplier_name || '').trim().toLowerCase() === qSup);
+        const partialMatches = exactSup
+          ? [exactSup]
+          : suppliers.filter(s => (s.supplier_name || '').trim().toLowerCase().includes(qSup));
+        if (partialMatches.length === 1) {
+          setSupplierId(partialMatches[0].id.toString());
+          setScannedSupplierName(null);
+        } else {
+          setScannedSupplierName(rawSupplier);
+        }
+      } else {
+        setScannedSupplierName(null);
       }
 
-      if (data.invoice_number) setInvoiceNumber(data.invoice_number);
-      if (data.invoice_date) setInvoiceDate(data.invoice_date);
+      setInvoiceNumber(data?.invoice_number ? String(data.invoice_number).trim() : '');
+      setInvoiceDate(data?.invoice_date ? String(data.invoice_date).trim() : '');
 
-      if (data.items && data.items.length > 0) {
-        const newItems: PurchaseItem[] = data.items.map((item: any) => {
-          const qName = (item.medicine_name || '').trim().toLowerCase();
-          const matchedMed = qName ? medicines.find(m => m.name.toLowerCase().includes(qName)) : undefined;
-          const p = Number(item.purchase_price) || 0;
-          const q = Number(item.quantity) || 1;
-          const f = Number(item.free_quantity) || 0;
-          const m = Number(item.mrp) || p;
-          const gst = normalizeGstRate(item.gst_rate);
-          const disc = Number(item.discount) || 0;
+      const rawItems = Array.isArray(data?.items) ? data.items : [];
+      const newItems: PurchaseItem[] = rawItems
+        .map((item: any): PurchaseItem | null => {
+          const rawName = String(item?.medicine_name || '').trim();
+          if (!rawName) return null;
+
+          const qName = rawName.toLowerCase();
+          const matchedMed = medicines.find(m => (m.name || '').trim().toLowerCase() === qName);
+
+          const p = Number.isFinite(Number(item?.purchase_price)) ? Math.max(0, Number(item.purchase_price)) : 0;
+          const q = Number.isFinite(Number(item?.quantity)) ? Math.max(0, Number(item.quantity)) : 0;
+          const f = Number.isFinite(Number(item?.free_quantity)) ? Math.max(0, Number(item.free_quantity)) : 0;
+          const m = Number.isFinite(Number(item?.mrp)) ? Math.max(0, Number(item.mrp)) : 0;
+          const gst =
+            item?.gst_rate !== null && item?.gst_rate !== undefined && !isNaN(Number(item.gst_rate))
+              ? Math.max(0, Number(item.gst_rate))
+              : 0;
+          const disc = Number.isFinite(Number(item?.discount)) ? Math.max(0, Number(item.discount)) : 0;
           const gross = p * q;
           const discVal = (gross * disc) / 100;
           const taxable = gross - discVal;
@@ -401,9 +434,9 @@ export default function Purchases() {
 
           return {
             medicine_id: matchedMed ? matchedMed.id : '',
-            medicine_name: matchedMed ? matchedMed.name : (item.medicine_name || 'Medicine Item'),
-            batch_number: (item.batch_number || 'DEFAULT').toUpperCase(),
-            expiry_date: item.expiry_date || new Date(Date.now() + 365*24*3600*1000).toISOString().split('T')[0],
+            medicine_name: rawName,
+            batch_number: item?.batch_number ? String(item.batch_number).trim().toUpperCase() : '',
+            expiry_date: item?.expiry_date ? String(item.expiry_date).trim() : '',
             quantity: q,
             free_quantity: f,
             purchase_price: p,
@@ -411,18 +444,23 @@ export default function Purchases() {
             selling_price: m,
             discount: disc,
             gst_rate: gst,
+            hsn_code: item?.hsn_code ? String(item.hsn_code).trim() : '',
             taxable_amount: +taxable.toFixed(2),
             cgst_amount: +(taxVal / 2).toFixed(2),
             sgst_amount: +(taxVal / 2).toFixed(2),
             igst_amount: 0,
-            total_amount: +(taxable + taxVal).toFixed(2)
+            total_amount: +(taxable + taxVal).toFixed(2),
           };
-        });
-        setItems(newItems);
-      }
+        })
+        .filter((it: PurchaseItem | null): it is PurchaseItem => it !== null);
 
+      setItems(newItems);
       setShowModal(true);
-      setSuccessMsg('✅ AI scan completed! Verify details and click Save Invoice.');
+      setSuccessMsg(
+        newItems.length > 0
+          ? '✅ AI scan completed! Exact bill details extracted — verify and click Save Invoice.'
+          : 'ℹ️ AI scan completed, but no line items were detected on the uploaded bill.'
+      );
       setTimeout(() => setSuccessMsg(''), 4000);
     } catch (err: any) {
       setError(err.message || 'Failed to scan invoice image with AI');
@@ -1059,6 +1097,25 @@ export default function Purchases() {
 
             {/* Modal Body */}
             <div className="p-6 overflow-y-auto flex-1 space-y-6">
+              {error && (
+                <div className="px-4 py-3 bg-red-50 border border-red-200 rounded-2xl text-xs text-red-700 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 text-red-500" />
+                    <span className="font-semibold">{error}</span>
+                  </div>
+                  <button type="button" onClick={() => setError('')} className="text-red-500 hover:text-red-700 font-bold">
+                    Dismiss
+                  </button>
+                </div>
+              )}
+              {scannedSupplierName && !supplierId && (
+                <div className="px-4 py-3 bg-amber-50 border border-amber-200 rounded-2xl text-xs text-amber-800 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-amber-600" />
+                  <span>
+                    Scanned Supplier on Bill: <strong className="font-bold">{scannedSupplierName}</strong> — not found in your saved suppliers. Please select a supplier manually.
+                  </span>
+                </div>
+              )}
               {/* Section 1: Supplier & Invoice Metadata */}
               <div className="bg-slate-50 p-5 rounded-2xl border border-slate-200/80 space-y-4">
                 <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -1321,9 +1378,47 @@ export default function Purchases() {
                     <tbody className="divide-y divide-slate-100">
                       {items.map((it, idx) => (
                         <tr key={idx} className="hover:bg-slate-50/60 transition-colors">
-                          <td className="px-4 py-3 font-semibold text-slate-900">{it.medicine_name}</td>
-                          <td className="px-4 py-3 font-mono font-bold text-slate-700">{it.batch_number}</td>
-                          <td className="px-4 py-3 text-slate-600">{it.expiry_date}</td>
+                          <td className="px-4 py-3">
+                            <div className="font-semibold text-slate-900">{it.medicine_name}</div>
+                            {(it.mrp > 0 || it.hsn_code || it.discount > 0) && (
+                              <div className="text-[10px] text-slate-500 mt-0.5 flex flex-wrap gap-2">
+                                {it.mrp > 0 && <span>MRP: ₹{it.mrp.toFixed(2)}</span>}
+                                {it.hsn_code && <span>HSN: {it.hsn_code}</span>}
+                                {it.discount > 0 && <span>Disc: {it.discount}%</span>}
+                              </div>
+                            )}
+                          </td>
+                          <td className="px-4 py-3">
+                            <input
+                              type="text"
+                              placeholder="Missing"
+                              value={it.batch_number}
+                              onChange={e => {
+                                const val = e.target.value.toUpperCase();
+                                setItems(prev => prev.map((row, i) => (i === idx ? { ...row, batch_number: val } : row)));
+                              }}
+                              className={`w-24 uppercase font-mono font-bold text-xs px-2 py-1 rounded-lg border outline-none ${
+                                it.batch_number.trim()
+                                  ? 'border-slate-200 text-slate-700 bg-white'
+                                  : 'border-amber-400 bg-amber-50 text-amber-800 placeholder:text-amber-600'
+                              }`}
+                            />
+                          </td>
+                          <td className="px-4 py-3">
+                            <input
+                              type="date"
+                              value={it.expiry_date}
+                              onChange={e => {
+                                const val = e.target.value;
+                                setItems(prev => prev.map((row, i) => (i === idx ? { ...row, expiry_date: val } : row)));
+                              }}
+                              className={`text-xs px-2 py-1 rounded-lg border outline-none ${
+                                it.expiry_date.trim()
+                                  ? 'border-slate-200 text-slate-600 bg-white'
+                                  : 'border-amber-400 bg-amber-50 text-amber-800'
+                              }`}
+                            />
+                          </td>
                           <td className="px-4 py-3 text-right">
                             <div className="flex items-center justify-end gap-1">
                               <span className="font-bold text-slate-800">{it.quantity}</span>

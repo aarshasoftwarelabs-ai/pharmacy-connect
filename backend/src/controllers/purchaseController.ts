@@ -328,32 +328,52 @@ export class PurchaseController {
         }
       ];
 
-      const prompt = `Analyze this wholesale medicine invoice/bill image.
-Extract the following information and return ONLY a valid JSON object matching this structure exactly (do not wrap in markdown):
+      const prompt = `You are a strict, verbatim OCR data-extraction engine for Indian wholesale pharmacy / medical purchase invoices.
+Transcribe ONLY the exact text and numbers visibly printed on this bill image and return ONLY a valid JSON object matching this exact schema:
 {
+  "is_valid_bill": boolean,
   "supplier_name": "string or null",
   "invoice_number": "string or null",
   "invoice_date": "YYYY-MM-DD or null",
   "items": [
     {
-      "medicine_name": "string",
-      "batch_number": "string",
-      "expiry_date": "YYYY-MM-DD (guess day as 01 if only month/year)",
-      "quantity": number (integer),
-      "purchase_price": number (float),
-      "mrp": number (float)
+      "medicine_name": "exact product/medicine name as printed on the line item",
+      "batch_number": "exact batch/lot number as printed or null",
+      "expiry_date": "YYYY-MM-DD or null",
+      "quantity": number,
+      "free_quantity": number,
+      "purchase_price": number,
+      "mrp": number,
+      "discount": number,
+      "gst_rate": number or null,
+      "hsn_code": "string or null",
+      "line_total": number or null
     }
   ]
 }
-If any field cannot be found, use null or 0.`;
+
+STRICT ANTI-HALLUCINATION RULES:
+1. Extract ONLY fields and line items visibly printed on the bill. NEVER invent, guess, autocomplete, or add extra items, medicines, batches, rates, discounts, or taxes that are not printed.
+2. Preserve "medicine_name" and "batch_number" verbatim as printed on the invoice row (keep exact spelling/strength/pack suffix shown; do NOT correct or substitute names).
+3. If a string/date field ("supplier_name", "invoice_number", "invoice_date", "batch_number", "expiry_date", "hsn_code") is missing or unreadable, return null. Never return "DEFAULT" or placeholder values.
+4. For "expiry_date": convert printed MM/YY or MM-YYYY or Mon-YY to "YYYY-MM-01" (for example "08/27" -> "2027-08-01"). If not printed or unreadable, return null.
+5. For numbers ("quantity", "free_quantity", "purchase_price", "mrp", "discount"): extract the exact printed numeric value. If absent/blank, return 0. Do NOT default quantity to 1, and do NOT copy purchase_price into mrp when mrp is blank. If qty is written like "10+1", set quantity=10 and free_quantity=1.
+6. For "gst_rate": extract the total GST percentage printed for that row (if CGST% + SGST% are shown separately, sum them; if IGST% is shown, use it). If no GST percentage is printed on the row, return null.
+7. Set "is_valid_bill" to false if the image is NOT a purchase invoice/bill (e.g., blank page, random photo, selfie).`;
 
       let result;
       let lastError;
-      const fallbackModels = ['gemini-flash-latest', 'gemini-2.0-flash', 'gemini-1.5-flash'];
+      const fallbackModels = ['gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-latest'];
       
       for (const modelName of fallbackModels) {
         try {
-          const aiModel = genAI.getGenerativeModel({ model: modelName });
+          const aiModel = genAI.getGenerativeModel({
+            model: modelName,
+            generationConfig: {
+              temperature: 0,
+              responseMimeType: 'application/json',
+            },
+          });
           result = await aiModel.generateContent([prompt, ...imageParts]);
           break; // Success! Exit the loop
         } catch (err: any) {
@@ -378,7 +398,42 @@ If any field cannot be found, use null or 0.`;
         throw new Error('AI returned invalid JSON: ' + text);
       }
 
-      return res.json({ success: true, data: parsedData });
+      if (parsedData?.is_valid_bill === false) {
+        return res.status(400).json({
+          success: false,
+          message: 'Uploaded image does not appear to be a valid purchase invoice/bill.',
+        });
+      }
+
+      const rawItems = Array.isArray(parsedData?.items) ? parsedData.items : [];
+      const sanitizedData = {
+        supplier_name: parsedData?.supplier_name ? String(parsedData.supplier_name).trim() : null,
+        invoice_number: parsedData?.invoice_number ? String(parsedData.invoice_number).trim() : null,
+        invoice_date: parsedData?.invoice_date ? String(parsedData.invoice_date).trim() : null,
+        items: rawItems
+          .filter((item: any) => item && typeof item.medicine_name === 'string' && item.medicine_name.trim().length > 0)
+          .map((item: any) => ({
+            medicine_name: String(item.medicine_name).trim(),
+            batch_number: item.batch_number ? String(item.batch_number).trim() : null,
+            expiry_date: item.expiry_date ? String(item.expiry_date).trim() : null,
+            quantity: Number.isFinite(Number(item.quantity)) ? Math.max(0, Number(item.quantity)) : 0,
+            free_quantity: Number.isFinite(Number(item.free_quantity)) ? Math.max(0, Number(item.free_quantity)) : 0,
+            purchase_price: Number.isFinite(Number(item.purchase_price)) ? Math.max(0, Number(item.purchase_price)) : 0,
+            mrp: Number.isFinite(Number(item.mrp)) ? Math.max(0, Number(item.mrp)) : 0,
+            discount: Number.isFinite(Number(item.discount)) ? Math.max(0, Number(item.discount)) : 0,
+            gst_rate:
+              item.gst_rate !== null && item.gst_rate !== undefined && Number.isFinite(Number(item.gst_rate))
+                ? Math.max(0, Number(item.gst_rate))
+                : null,
+            hsn_code: item.hsn_code ? String(item.hsn_code).trim() : null,
+            line_total:
+              item.line_total !== null && item.line_total !== undefined && Number.isFinite(Number(item.line_total))
+                ? Math.max(0, Number(item.line_total))
+                : null,
+          })),
+      };
+
+      return res.json({ success: true, data: sanitizedData });
     } catch (error: any) {
       console.error('AI Scan Error:', error);
       return res.status(500).json({ success: false, message: error.message || 'Failed to scan bill using AI' });
