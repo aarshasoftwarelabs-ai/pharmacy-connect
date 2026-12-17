@@ -1524,10 +1524,10 @@ export default function Purchases() {
                   <div className="md:col-span-2">
                     <label className="block text-xs font-bold text-slate-700 mb-1">Expiry Date</label>
                     <CustomDatePicker
-                      mode="expiry"
+                      mode="date"
                       value={expiry}
                       onChange={setExpiry}
-                      placeholder="MM/YYYY"
+                      placeholder="DD-MM-YYYY"
                       className="w-full"
                     />
                   </div>
@@ -1739,15 +1739,15 @@ export default function Purchases() {
                           </td>
                           <td className="px-3 py-3">
                             <CustomDatePicker
-                              mode="expiry"
+                              mode="date"
                               compact
                               highlightMissing={!it.expiry_date.trim()}
                               value={it.expiry_date}
                               onChange={val => {
                                 setItems(prev => prev.map((row, i) => (i === idx ? { ...row, expiry_date: val } : row)));
                               }}
-                              placeholder="MM/YYYY"
-                              className="w-28"
+                              placeholder="DD-MM-YYYY"
+                              className="w-32"
                             />
                           </td>
                           <td className="px-3 py-3 text-right">

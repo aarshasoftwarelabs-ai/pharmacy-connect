@@ -96,10 +96,11 @@ export default function DistributorCsvImport({ onSuccess }: Props) {
     // DD/MM/YYYY or DD-MM-YYYY
     const dmyMatch = clean.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
     if (dmyMatch) {
+      const day = dmyMatch[1].padStart(2, '0');
       const month = dmyMatch[2].padStart(2, '0');
       let year = dmyMatch[3];
       if (year.length === 2) year = `20${year}`;
-      return `${year}-${month}-28`;
+      return `${year}-${month}-${day}`;
     }
 
     // MM/YY or MM-YY (Very common in Marg ERP, e.g. 11/26 or 11-26)
@@ -738,12 +739,12 @@ export default function DistributorCsvImport({ onSuccess }: Props) {
                     </td>
                     <td className="py-2.5 px-3">
                       <CustomDatePicker
-                        mode="expiry"
+                        mode="date"
                         compact
                         value={row.expiryDate || ''}
                         onChange={val => handleUpdateRow(idx, { expiryDate: val || undefined })}
-                        placeholder="MM/YYYY"
-                        className="w-28"
+                        placeholder="DD-MM-YYYY"
+                        className="w-32"
                       />
                     </td>
                     <td className="py-2.5 px-3 text-right">
