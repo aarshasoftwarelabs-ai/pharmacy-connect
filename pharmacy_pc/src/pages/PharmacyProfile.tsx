@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Building2, Phone, MapPin, Mail, Clock, Award, Shield, FileText, IndianRupee, Loader2, AlertCircle, Edit, Save, X, CheckCircle2, XCircle } from 'lucide-react';
 import { PharmacyService, PharmacyProfile as IPharmacyProfile } from '../services/pharmacyService';
 import { MedicineRequestService } from '../services/medicineRequestService';
@@ -125,6 +126,7 @@ const DayHoursEditor = ({ label, value, onChange }: { label: string, value: stri
 };
 
 export default function PharmacyProfile() {
+  const navigate = useNavigate();
   const [profile, setProfile] = useState<IPharmacyProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -401,6 +403,15 @@ export default function PharmacyProfile() {
                 <div>
                   <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-1">GSTIN</span>
                   <span className="text-sm font-medium text-slate-900">{profile.gstRegistered ? (profile.gstin || 'Not Provided') : 'Not Registered'}</span>
+                  {profile.gstin && (
+                    <button
+                      type="button"
+                      onClick={() => navigate('/reports?tab=gst&view=history')}
+                      className="mt-1.5 inline-flex items-center text-xs font-bold text-indigo-600 hover:text-indigo-800 hover:underline"
+                    >
+                      View 3-Year GST History →
+                    </button>
+                  )}
                 </div>
                 <div>
                   <span className="text-xs font-bold text-slate-400 uppercase tracking-wider block mb-1">State</span>

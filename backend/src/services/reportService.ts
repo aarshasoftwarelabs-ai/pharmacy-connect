@@ -1,8 +1,229 @@
 import pool from '../config/database';
 
+function createHttpError(message: string, statusCode = 400): Error {
+  const err: any = new Error(message);
+  err.statusCode = statusCode;
+  return err;
+}
+
 export interface ReportDateRange {
   startDate?: string;
   endDate?: string;
+}
+
+const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+const MONTH_NAMES_SHORT = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+function getFyFromMonthYear(month: number, year: number): string {
+  const startYear = month >= 4 ? year : year - 1;
+  const endShort = String((startYear + 1) % 100).padStart(2, '0');
+  return `FY ${startYear}-${endShort}`;
+}
+
+function getLast3FinancialYears(istNow: Date) {
+  const curYear = istNow.getUTCFullYear();
+  const curMonth = istNow.getUTCMonth() + 1;
+  const curFyStartYear = curMonth >= 4 ? curYear : curYear - 1;
+
+  const fyList: Array<{ label: string; startYear: number; months: Array<{ month: number; year: number; returnPeriod: string; label: string }> }> = [];
+  for (let offset = 0; offset < 3; offset++) {
+    const startYear = curFyStartYear - offset;
+    const endShort = String((startYear + 1) % 100).padStart(2, '0');
+    const label = `FY ${startYear}-${endShort}`;
+    const months: Array<{ month: number; year: number; returnPeriod: string; label: string }> = [];
+    // Apr (4)..Dec (12) of startYear, then Jan (1)..Mar (3) of startYear + 1
+    for (let i = 0; i < 12; i++) {
+      const m = ((3 + i) % 12) + 1;
+      const y = m >= 4 ? startYear : startYear + 1;
+      const returnPeriod = `${String(m).padStart(2, '0')}${y}`;
+      months.push({ month: m, year: y, returnPeriod, label: `${MONTH_NAMES_SHORT[m - 1]} ${y}` });
+    }
+    fyList.push({ label, startYear, months });
+  }
+
+  const windowStart = `${curFyStartYear - 2}-04-01`;
+  const windowEnd = `${curFyStartYear + 1}-03-31`;
+  return { curYear, curMonth, curFyStartYear, fyList, windowStart, windowEnd };
+}
+
+let gstHistoryTableReady: Promise<void> | null = null;
+async function ensureGstHistoryTable() {
+  if (!gstHistoryTableReady) {
+    gstHistoryTableReady = pool
+      .query(`
+        CREATE TABLE IF NOT EXISTS gst_filing_history (
+          id SERIAL PRIMARY KEY,
+          pharmacy_id INTEGER NOT NULL REFERENCES pharmacies(id) ON DELETE CASCADE,
+          gstin VARCHAR(20) NOT NULL,
+          financial_year VARCHAR(16) NOT NULL,
+          return_period VARCHAR(6) NOT NULL,
+          period_month INTEGER NOT NULL,
+          period_year INTEGER NOT NULL,
+          gstr1_status VARCHAR(20) DEFAULT 'PENDING',
+          gstr1_filed_date DATE,
+          gstr1_arn VARCHAR(64),
+          gstr1_taxable NUMERIC(14,2) DEFAULT 0,
+          gstr1_tax NUMERIC(14,2) DEFAULT 0,
+          gstr3b_status VARCHAR(20) DEFAULT 'PENDING',
+          gstr3b_filed_date DATE,
+          gstr3b_arn VARCHAR(64),
+          gstr3b_outward_taxable NUMERIC(14,2) DEFAULT 0,
+          gstr3b_outward_tax NUMERIC(14,2) DEFAULT 0,
+          gstr3b_itc NUMERIC(14,2) DEFAULT 0,
+          gstr3b_tax_paid NUMERIC(14,2) DEFAULT 0,
+          source VARCHAR(40) DEFAULT 'PORTAL_MANUAL',
+          notes TEXT,
+          updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE(pharmacy_id, gstin, return_period)
+        );
+      `)
+      .then(() => undefined)
+      .catch(err => {
+        gstHistoryTableReady = null;
+        throw err;
+      });
+  }
+  return gstHistoryTableReady;
+}
+
+function parsePortalDateToIso(raw?: any): string | null {
+  if (!raw) return null;
+  const clean = String(raw).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean;
+  const dmy = clean.match(/^(\d{2})[/-](\d{2})[/-](\d{4})$/);
+  if (dmy) return `${dmy[3]}-${dmy[2]}-${dmy[1]}`;
+  return null;
+}
+
+function parseGstPortalJsonObject(rawObj: any) {
+  if (!rawObj || typeof rawObj !== 'object') {
+    throw createHttpError('Invalid GST JSON payload', 400);
+  }
+  const gstin = String(rawObj.gstin || rawObj.GSTIN || '').trim().toUpperCase();
+  if (!GSTIN_REGEX.test(gstin)) {
+    throw createHttpError('GST JSON is missing a valid 15-character GSTIN', 400);
+  }
+
+  const rawPeriod = String(rawObj.ret_period || rawObj.fp || '').trim();
+  if (!/^\d{6}$/.test(rawPeriod)) {
+    throw createHttpError(`Invalid return period "${rawPeriod}" in GST JSON (expected MMYYYY e.g. 112026)`, 400);
+  }
+  const periodMonth = parseInt(rawPeriod.slice(0, 2), 10);
+  const periodYear = parseInt(rawPeriod.slice(2, 6), 10);
+  if (periodMonth < 1 || periodMonth > 12 || periodYear < 2017 || periodYear > 2099) {
+    throw createHttpError(`Invalid return period "${rawPeriod}"`, 400);
+  }
+  const financialYear = getFyFromMonthYear(periodMonth, periodYear);
+  const filedDate = parsePortalDateToIso(rawObj.fil_dt || rawObj.filedDate || rawObj.dof);
+  const arn = rawObj.arn ? String(rawObj.arn).trim() : null;
+
+  const isGstr3b = Boolean(rawObj.sup_details || rawObj.itc_elg || rawObj.tx_pmt);
+  const isGstr1 = !isGstr3b && Boolean(rawObj.b2b || rawObj.b2cs || rawObj.b2cl || rawObj.hsn || rawObj.doc_issue || rawObj.fp);
+
+  if (!isGstr3b && !isGstr1) {
+    throw createHttpError('Unrecognized GST JSON format. Upload official GSTR-1 or GSTR-3B JSON from gst.gov.in.', 400);
+  }
+
+  if (isGstr3b) {
+    const osup = rawObj.sup_details?.osup_det || {};
+    const osupZero = rawObj.sup_details?.osup_zero || {};
+    const osupNil = rawObj.sup_details?.osup_nil_exmp || {};
+    const osupNonGst = rawObj.sup_details?.osup_nongst || {};
+    const outwardTaxable =
+      (Number(osup.txval) || 0) +
+      (Number(osupZero.txval) || 0) +
+      (Number(osupNil.txval) || 0) +
+      (Number(osupNonGst.txval) || 0);
+    const outwardTax =
+      (Number(osup.iamt) || 0) +
+      (Number(osup.camt) || 0) +
+      (Number(osup.samt) || 0) +
+      (Number(osup.csamt) || 0) +
+      (Number(osupZero.iamt) || 0);
+
+    const itcNet = rawObj.itc_elg?.itc_net || {};
+    const itcAmount =
+      (Number(itcNet.iamt) || 0) +
+      (Number(itcNet.camt) || 0) +
+      (Number(itcNet.samt) || 0) +
+      (Number(itcNet.csamt) || 0);
+
+    let taxPaid = 0;
+    const cashList = Array.isArray(rawObj.tx_pmt?.pdcash) ? rawObj.tx_pmt.pdcash : [];
+    for (const c of cashList) {
+      taxPaid += (Number(c.ipd) || 0) + (Number(c.cpd) || 0) + (Number(c.spd) || 0) + (Number(c.cspd) || 0);
+    }
+    if (taxPaid === 0 && rawObj.tx_pmt?.tx_py && Array.isArray(rawObj.tx_pmt.tx_py)) {
+      for (const row of rawObj.tx_pmt.tx_py) {
+        taxPaid += (Number(row.igst?.tx) || 0) + (Number(row.cgst?.tx) || 0) + (Number(row.sgst?.tx) || 0);
+      }
+    }
+    if (taxPaid === 0 && outwardTax > 0) {
+      taxPaid = Math.max(0, Number((outwardTax - itcAmount).toFixed(2)));
+    }
+
+    return {
+      formType: 'GSTR3B' as const,
+      gstin,
+      returnPeriod: rawPeriod,
+      periodMonth,
+      periodYear,
+      financialYear,
+      filedDate,
+      arn,
+      outwardTaxable: Number(outwardTaxable.toFixed(2)),
+      outwardTax: Number(outwardTax.toFixed(2)),
+      itcAmount: Number(itcAmount.toFixed(2)),
+      taxPaid: Number(taxPaid.toFixed(2)),
+    };
+  }
+
+  // GSTR-1 JSON parsing
+  let taxable = 0;
+  let tax = 0;
+  if (Array.isArray(rawObj.b2b)) {
+    for (const party of rawObj.b2b) {
+      for (const inv of party.inv || []) {
+        for (const it of inv.itms || []) {
+          const d = it.itm_det || it;
+          taxable += Number(d.txval) || 0;
+          tax += (Number(d.iamt) || 0) + (Number(d.camt) || 0) + (Number(d.samt) || 0) + (Number(d.csamt) || 0);
+        }
+      }
+    }
+  }
+  if (Array.isArray(rawObj.b2cs)) {
+    for (const row of rawObj.b2cs) {
+      taxable += Number(row.txval) || 0;
+      tax += (Number(row.iamt) || 0) + (Number(row.camt) || 0) + (Number(row.samt) || 0) + (Number(row.csamt) || 0);
+    }
+  }
+  if (Array.isArray(rawObj.b2cl)) {
+    for (const st of rawObj.b2cl) {
+      for (const inv of st.inv || []) {
+        for (const it of inv.itms || []) {
+          const d = it.itm_det || it;
+          taxable += Number(d.txval) || 0;
+          tax += (Number(d.iamt) || 0) + (Number(d.camt) || 0) + (Number(d.samt) || 0);
+        }
+      }
+    }
+  }
+
+  return {
+    formType: 'GSTR1' as const,
+    gstin,
+    returnPeriod: rawPeriod,
+    periodMonth,
+    periodYear,
+    financialYear,
+    filedDate,
+    arn,
+    outwardTaxable: Number(taxable.toFixed(2)),
+    outwardTax: Number(tax.toFixed(2)),
+    itcAmount: 0,
+    taxPaid: 0,
+  };
 }
 
 const buildDateFilter = (pharmacyId: number, dateColumn: string, params: ReportDateRange, values: any[], pharmacyColumn = 'pharmacy_id') => {
@@ -789,6 +1010,479 @@ export class ReportService {
         nearExpiryBlockedCapital
       },
       items
+    };
+  }
+
+  /**
+   * 9. 3-YEAR GST FILING COMPLIANCE & TAX HISTORY (100% REAL DATA ONLY)
+   */
+  static async getGstFilingHistory(pharmacyId: number, overrideGstin?: string) {
+    await ensureGstHistoryTable();
+
+    const pharmacyRes = await pool.query(
+      `SELECT id, name, gstin, state, gst_registered, created_at FROM pharmacies WHERE id = $1`,
+      [pharmacyId]
+    );
+    const pharmacy = pharmacyRes.rows[0];
+    const resolvedGstin = (overrideGstin || pharmacy?.gstin || '').trim().toUpperCase();
+    const hasGstin = GSTIN_REGEX.test(resolvedGstin);
+
+    const istNow = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+    const { curYear, curMonth, fyList, windowStart, windowEnd } = getLast3FinancialYears(istNow);
+    const liveGspConfigured = Boolean(
+      process.env.GSTIN_VERIFY_API_KEY?.trim() && process.env.GSTIN_VERIFY_API_URL?.trim()
+    );
+
+    if (!pharmacy || !hasGstin) {
+      return {
+        hasGstin: false,
+        liveGspConfigured,
+        pharmacy: {
+          id: pharmacy?.id || pharmacyId,
+          name: pharmacy?.name || 'Pharmacy',
+          gstin: pharmacy?.gstin || null,
+          state: pharmacy?.state || 'Gujarat',
+        },
+        financialYears: fyList.map(fy => ({ label: fy.label, startYear: fy.startYear })),
+        months: [],
+        summary: {
+          monthsTracked: 36,
+          gstr1FiledCount: 0,
+          gstr3bFiledCount: 0,
+          monthsWithPosActivity: 0,
+          totalOutwardTaxable3Y: 0,
+          totalOutwardTax3Y: 0,
+          totalItc3Y: 0,
+          totalTaxPaid3Y: 0,
+        },
+      };
+    }
+
+    // Aggregate real POS sales (bills) across 3 financial years by IST month
+    const billsMonthlyRes = await pool.query(
+      `SELECT
+         EXTRACT(YEAR FROM (bill_date AT TIME ZONE 'Asia/Kolkata'))::int AS y,
+         EXTRACT(MONTH FROM (bill_date AT TIME ZONE 'Asia/Kolkata'))::int AS m,
+         COUNT(*)::int AS bills_count,
+         COALESCE(SUM(COALESCE(total_taxable_amount, subtotal)), 0) AS outward_taxable,
+         COALESCE(SUM(COALESCE(total_cgst, 0) + COALESCE(total_sgst, 0) + COALESCE(total_igst, 0)), 0) AS outward_tax
+       FROM bills
+       WHERE pharmacy_id = $1
+         AND payment_status != 'CANCELLED'
+         AND bill_date >= $2::timestamptz
+         AND bill_date <= $3::timestamptz
+       GROUP BY y, m`,
+      [pharmacyId, `${windowStart}T00:00:00+05:30`, `${windowEnd}T23:59:59.999+05:30`]
+    );
+
+    const posSalesByPeriod = new Map<string, { billsCount: number; taxable: number; tax: number }>();
+    for (const r of billsMonthlyRes.rows) {
+      const rp = `${String(r.m).padStart(2, '0')}${r.y}`;
+      posSalesByPeriod.set(rp, {
+        billsCount: Number(r.bills_count) || 0,
+        taxable: Number(parseFloat(r.outward_taxable || 0).toFixed(2)),
+        tax: Number(parseFloat(r.outward_tax || 0).toFixed(2)),
+      });
+    }
+
+    // Aggregate real distributor purchases (ITC) across 3 financial years
+    const purchaseMonthlyRes = await pool.query(
+      `SELECT
+         EXTRACT(YEAR FROM invoice_date)::int AS y,
+         EXTRACT(MONTH FROM invoice_date)::int AS m,
+         COUNT(*)::int AS purchase_count,
+         COALESCE(SUM(taxable_amount), 0) AS inward_taxable,
+         COALESCE(SUM(total_tax), 0) AS itc_tax
+       FROM purchase_invoices
+       WHERE pharmacy_id = $1
+         AND payment_status != 'CANCELLED'
+         AND invoice_date >= $2::date
+         AND invoice_date <= $3::date
+       GROUP BY y, m`,
+      [pharmacyId, windowStart, windowEnd]
+    );
+
+    const posPurchasesByPeriod = new Map<string, { purchaseCount: number; taxable: number; itc: number }>();
+    for (const r of purchaseMonthlyRes.rows) {
+      const rp = `${String(r.m).padStart(2, '0')}${r.y}`;
+      posPurchasesByPeriod.set(rp, {
+        purchaseCount: Number(r.purchase_count) || 0,
+        taxable: Number(parseFloat(r.inward_taxable || 0).toFixed(2)),
+        itc: Number(parseFloat(r.itc_tax || 0).toFixed(2)),
+      });
+    }
+
+    // Load real saved GST filing records (imported GSTR JSON / Portal verified / GSP API)
+    const savedRes = await pool.query(
+      `SELECT * FROM gst_filing_history WHERE pharmacy_id = $1 AND gstin = $2`,
+      [pharmacyId, resolvedGstin]
+    );
+    const savedByPeriod = new Map<string, any>();
+    for (const r of savedRes.rows) {
+      savedByPeriod.set(r.return_period, r);
+    }
+
+    const months: any[] = [];
+    let gstr1FiledCount = 0;
+    let gstr3bFiledCount = 0;
+    let monthsWithPosActivity = 0;
+    let totalOutwardTaxable3Y = 0;
+    let totalOutwardTax3Y = 0;
+    let totalItc3Y = 0;
+    let totalTaxPaid3Y = 0;
+
+    for (const fy of fyList) {
+      for (const m of fy.months) {
+        const isFuture = m.year > curYear || (m.year === curYear && m.month > curMonth);
+        const posSales = posSalesByPeriod.get(m.returnPeriod) || { billsCount: 0, taxable: 0, tax: 0 };
+        const posPurch = posPurchasesByPeriod.get(m.returnPeriod) || { purchaseCount: 0, taxable: 0, itc: 0 };
+        const saved = savedByPeriod.get(m.returnPeriod);
+
+        const hasPosActivity = posSales.billsCount > 0 || posPurch.purchaseCount > 0;
+        if (hasPosActivity) monthsWithPosActivity++;
+
+        const gstr1Status: 'FILED' | 'READY' | 'PENDING' | 'UPCOMING' =
+          saved?.gstr1_status === 'FILED'
+            ? 'FILED'
+            : isFuture
+            ? 'UPCOMING'
+            : posSales.billsCount > 0
+            ? 'READY'
+            : 'PENDING';
+
+        const gstr3bStatus: 'FILED' | 'READY' | 'PENDING' | 'UPCOMING' =
+          saved?.gstr3b_status === 'FILED'
+            ? 'FILED'
+            : isFuture
+            ? 'UPCOMING'
+            : hasPosActivity
+            ? 'READY'
+            : 'PENDING';
+
+        if (gstr1Status === 'FILED') gstr1FiledCount++;
+        if (gstr3bStatus === 'FILED') gstr3bFiledCount++;
+
+        const outwardTaxable = Number(saved?.gstr3b_outward_taxable || saved?.gstr1_taxable || 0) > 0
+          ? Number(saved?.gstr3b_outward_taxable || saved?.gstr1_taxable)
+          : posSales.taxable;
+        const outwardTax = Number(saved?.gstr3b_outward_tax || saved?.gstr1_tax || 0) > 0
+          ? Number(saved?.gstr3b_outward_tax || saved?.gstr1_tax)
+          : posSales.tax;
+        const itcAmount = Number(saved?.gstr3b_itc || 0) > 0 ? Number(saved.gstr3b_itc) : posPurch.itc;
+        const posNetPayable = Math.max(0, Number((posSales.tax - posPurch.itc).toFixed(2)));
+        const taxPaid = Number(saved?.gstr3b_tax_paid || 0);
+
+        totalOutwardTaxable3Y += outwardTaxable;
+        totalOutwardTax3Y += outwardTax;
+        totalItc3Y += itcAmount;
+        totalTaxPaid3Y += taxPaid > 0 ? taxPaid : posNetPayable;
+
+        const firstDay = `${m.year}-${String(m.month).padStart(2, '0')}-01`;
+        const lastDateNum = new Date(m.year, m.month, 0).getDate();
+        const lastDay = `${m.year}-${String(m.month).padStart(2, '0')}-${String(lastDateNum).padStart(2, '0')}`;
+
+        months.push({
+          financialYear: fy.label,
+          returnPeriod: m.returnPeriod,
+          month: m.month,
+          year: m.year,
+          label: m.label,
+          fromDate: firstDay,
+          toDate: lastDay,
+          isFuture,
+          billsCount: posSales.billsCount,
+          purchasesCount: posPurch.purchaseCount,
+          posOutwardTaxable: posSales.taxable,
+          posOutwardTax: posSales.tax,
+          posItcTax: posPurch.itc,
+          posNetPayable,
+          gstr1Status,
+          gstr1FiledDate: saved?.gstr1_filed_date ? String(saved.gstr1_filed_date).slice(0, 10) : null,
+          gstr1Arn: saved?.gstr1_arn || null,
+          gstr1Taxable: Number(saved?.gstr1_taxable || 0),
+          gstr1Tax: Number(saved?.gstr1_tax || 0),
+          gstr3bStatus,
+          gstr3bFiledDate: saved?.gstr3b_filed_date ? String(saved.gstr3b_filed_date).slice(0, 10) : null,
+          gstr3bArn: saved?.gstr3b_arn || null,
+          gstr3bOutwardTaxable: Number(saved?.gstr3b_outward_taxable || 0),
+          gstr3bOutwardTax: Number(saved?.gstr3b_outward_tax || 0),
+          gstr3bItc: Number(saved?.gstr3b_itc || 0),
+          gstr3bTaxPaid: taxPaid,
+          displayOutwardTaxable: Number(outwardTaxable.toFixed(2)),
+          displayOutwardTax: Number(outwardTax.toFixed(2)),
+          displayItc: Number(itcAmount.toFixed(2)),
+          displayNetOrPaid: taxPaid > 0 ? taxPaid : posNetPayable,
+          source: saved?.source || (hasPosActivity ? 'POS_LIVE' : 'NO_DATA'),
+          notes: saved?.notes || null,
+        });
+      }
+    }
+
+    return {
+      hasGstin: true,
+      liveGspConfigured,
+      pharmacy: {
+        id: pharmacy.id,
+        name: pharmacy.name,
+        gstin: resolvedGstin,
+        state: pharmacy.state || 'Gujarat',
+      },
+      financialYears: fyList.map(fy => ({ label: fy.label, startYear: fy.startYear })),
+      months,
+      summary: {
+        monthsTracked: months.length,
+        gstr1FiledCount,
+        gstr3bFiledCount,
+        monthsWithPosActivity,
+        totalOutwardTaxable3Y: Number(totalOutwardTaxable3Y.toFixed(2)),
+        totalOutwardTax3Y: Number(totalOutwardTax3Y.toFixed(2)),
+        totalItc3Y: Number(totalItc3Y.toFixed(2)),
+        totalTaxPaid3Y: Number(totalTaxPaid3Y.toFixed(2)),
+      },
+    };
+  }
+
+  /**
+   * 10. IMPORT REAL OFFICIAL GST PORTAL JSON (GSTR-1 OR GSTR-3B) - ZERO COST
+   */
+  static async importGstPortalJson(pharmacyId: number, rawPayloads: any[]) {
+    await ensureGstHistoryTable();
+
+    const pharmacyRes = await pool.query(`SELECT id, gstin FROM pharmacies WHERE id = $1`, [pharmacyId]);
+    const pharmacyGstin = pharmacyRes.rows[0]?.gstin ? String(pharmacyRes.rows[0].gstin).trim().toUpperCase() : null;
+
+    if (!rawPayloads || rawPayloads.length === 0) {
+      throw createHttpError('At least one official GST JSON payload is required', 400);
+    }
+
+    const parsedList = rawPayloads.map(parseGstPortalJsonObject);
+    if (pharmacyGstin) {
+      for (const p of parsedList) {
+        if (p.gstin !== pharmacyGstin) {
+          throw createHttpError(`JSON GSTIN (${p.gstin}) does not match your pharmacy GSTIN (${pharmacyGstin})`, 400);
+        }
+      }
+    }
+
+    const results: Array<{ returnPeriod: string; formType: string; financialYear: string }> = [];
+    for (const p of parsedList) {
+      if (p.formType === 'GSTR3B') {
+        await pool.query(
+          `INSERT INTO gst_filing_history (
+             pharmacy_id, gstin, financial_year, return_period, period_month, period_year,
+             gstr3b_status, gstr3b_filed_date, gstr3b_arn,
+             gstr3b_outward_taxable, gstr3b_outward_tax, gstr3b_itc, gstr3b_tax_paid, source, updated_at
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, 'FILED', $7, $8, $9, $10, $11, $12, 'GSTR_JSON', CURRENT_TIMESTAMP)
+           ON CONFLICT (pharmacy_id, gstin, return_period) DO UPDATE
+           SET gstr3b_status = 'FILED',
+               gstr3b_filed_date = COALESCE(EXCLUDED.gstr3b_filed_date, gst_filing_history.gstr3b_filed_date),
+               gstr3b_arn = COALESCE(EXCLUDED.gstr3b_arn, gst_filing_history.gstr3b_arn),
+               gstr3b_outward_taxable = EXCLUDED.gstr3b_outward_taxable,
+               gstr3b_outward_tax = EXCLUDED.gstr3b_outward_tax,
+               gstr3b_itc = EXCLUDED.gstr3b_itc,
+               gstr3b_tax_paid = EXCLUDED.gstr3b_tax_paid,
+               source = 'GSTR_JSON',
+               updated_at = CURRENT_TIMESTAMP`,
+          [
+            pharmacyId, p.gstin, p.financialYear, p.returnPeriod, p.periodMonth, p.periodYear,
+            p.filedDate, p.arn, p.outwardTaxable, p.outwardTax, p.itcAmount, p.taxPaid,
+          ]
+        );
+      } else {
+        await pool.query(
+          `INSERT INTO gst_filing_history (
+             pharmacy_id, gstin, financial_year, return_period, period_month, period_year,
+             gstr1_status, gstr1_filed_date, gstr1_arn, gstr1_taxable, gstr1_tax, source, updated_at
+           )
+           VALUES ($1, $2, $3, $4, $5, $6, 'FILED', $7, $8, $9, $10, 'GSTR_JSON', CURRENT_TIMESTAMP)
+           ON CONFLICT (pharmacy_id, gstin, return_period) DO UPDATE
+           SET gstr1_status = 'FILED',
+               gstr1_filed_date = COALESCE(EXCLUDED.gstr1_filed_date, gst_filing_history.gstr1_filed_date),
+               gstr1_arn = COALESCE(EXCLUDED.gstr1_arn, gst_filing_history.gstr1_arn),
+               gstr1_taxable = EXCLUDED.gstr1_taxable,
+               gstr1_tax = EXCLUDED.gstr1_tax,
+               source = 'GSTR_JSON',
+               updated_at = CURRENT_TIMESTAMP`,
+          [
+            pharmacyId, p.gstin, p.financialYear, p.returnPeriod, p.periodMonth, p.periodYear,
+            p.filedDate, p.arn, p.outwardTaxable, p.outwardTax,
+          ]
+        );
+      }
+      results.push({ returnPeriod: p.returnPeriod, formType: p.formType, financialYear: p.financialYear });
+    }
+
+    return { importedCount: results.length, records: results };
+  }
+
+  /**
+   * 11. SAVE VERIFIED GST PORTAL FILING STATUS / ARN / PAID AMOUNT
+   */
+  static async upsertGstFilingRecord(
+    pharmacyId: number,
+    payload: {
+      gstin?: string;
+      returnPeriod: string;
+      gstr1Status?: 'FILED' | 'PENDING';
+      gstr1FiledDate?: string | null;
+      gstr1Arn?: string | null;
+      gstr3bStatus?: 'FILED' | 'PENDING';
+      gstr3bFiledDate?: string | null;
+      gstr3bArn?: string | null;
+      gstr3bTaxPaid?: number;
+      notes?: string | null;
+    }
+  ) {
+    await ensureGstHistoryTable();
+
+    const pharmacyRes = await pool.query(`SELECT gstin FROM pharmacies WHERE id = $1`, [pharmacyId]);
+    const gstin = String(payload.gstin || pharmacyRes.rows[0]?.gstin || '').trim().toUpperCase();
+    if (!GSTIN_REGEX.test(gstin)) {
+      throw createHttpError('Valid 15-character GSTIN is required', 400);
+    }
+
+    const rp = String(payload.returnPeriod || '').trim();
+    if (!/^\d{6}$/.test(rp)) {
+      throw createHttpError('Return period must be MMYYYY (e.g. 112026)', 400);
+    }
+    const periodMonth = parseInt(rp.slice(0, 2), 10);
+    const periodYear = parseInt(rp.slice(2, 6), 10);
+    if (periodMonth < 1 || periodMonth > 12) {
+      throw createHttpError('Invalid month in return period', 400);
+    }
+    const financialYear = getFyFromMonthYear(periodMonth, periodYear);
+    const g1Status = payload.gstr1Status === 'FILED' ? 'FILED' : 'PENDING';
+    const g3Status = payload.gstr3bStatus === 'FILED' ? 'FILED' : 'PENDING';
+    const g1Date = parsePortalDateToIso(payload.gstr1FiledDate);
+    const g3Date = parsePortalDateToIso(payload.gstr3bFiledDate);
+    const g1Arn = payload.gstr1Arn ? String(payload.gstr1Arn).trim().toUpperCase() : null;
+    const g3Arn = payload.gstr3bArn ? String(payload.gstr3bArn).trim().toUpperCase() : null;
+    const taxPaid = Math.max(0, Number(payload.gstr3bTaxPaid) || 0);
+    const notes = payload.notes ? String(payload.notes).trim() : null;
+
+    const res = await pool.query(
+      `INSERT INTO gst_filing_history (
+         pharmacy_id, gstin, financial_year, return_period, period_month, period_year,
+         gstr1_status, gstr1_filed_date, gstr1_arn,
+         gstr3b_status, gstr3b_filed_date, gstr3b_arn, gstr3b_tax_paid, source, notes, updated_at
+       )
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'PORTAL_MANUAL', $14, CURRENT_TIMESTAMP)
+       ON CONFLICT (pharmacy_id, gstin, return_period) DO UPDATE
+       SET gstr1_status = EXCLUDED.gstr1_status,
+           gstr1_filed_date = EXCLUDED.gstr1_filed_date,
+           gstr1_arn = EXCLUDED.gstr1_arn,
+           gstr3b_status = EXCLUDED.gstr3b_status,
+           gstr3b_filed_date = EXCLUDED.gstr3b_filed_date,
+           gstr3b_arn = EXCLUDED.gstr3b_arn,
+           gstr3b_tax_paid = EXCLUDED.gstr3b_tax_paid,
+           notes = EXCLUDED.notes,
+           source = CASE WHEN gst_filing_history.source = 'GSTR_JSON' THEN 'GSTR_JSON' ELSE 'PORTAL_MANUAL' END,
+           updated_at = CURRENT_TIMESTAMP
+       RETURNING *`,
+      [pharmacyId, gstin, financialYear, rp, periodMonth, periodYear, g1Status, g1Date, g1Arn, g3Status, g3Date, g3Arn, taxPaid, notes]
+    );
+    return res.rows[0];
+  }
+
+  /**
+   * 12. OPTIONAL LIVE GSP FILING SYNC (NEVER RETURNS FAKE/DUMMY DATA IF NOT CONFIGURED)
+   */
+  static async syncGstHistoryFromGsp(pharmacyId: number, overrideGstin?: string) {
+    await ensureGstHistoryTable();
+
+    const pharmacyRes = await pool.query(`SELECT gstin FROM pharmacies WHERE id = $1`, [pharmacyId]);
+    const gstin = String(overrideGstin || pharmacyRes.rows[0]?.gstin || '').trim().toUpperCase();
+    if (!GSTIN_REGEX.test(gstin)) {
+      throw createHttpError('Valid 15-character GSTIN is required before syncing', 400);
+    }
+
+    const customUrl = process.env.GSTIN_VERIFY_API_URL?.trim();
+    const customKey = process.env.GSTIN_VERIFY_API_KEY?.trim();
+    if (!customUrl || !customKey) {
+      return {
+        configured: false,
+        syncedCount: 0,
+        message: 'No live GSP API key is configured on the server. Use "Check on Govt GST Portal" (₹0) or "Upload GSTR-1 / 3B JSON" for real official records.',
+      };
+    }
+
+    const istNow = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+    const { fyList } = getLast3FinancialYears(istNow);
+    let syncedCount = 0;
+
+    for (const fy of fyList) {
+      const fyParam = `${fy.startYear}-${String((fy.startYear + 1) % 100).padStart(2, '0')}`;
+      const url = customUrl
+        .replace('{gstin}', encodeURIComponent(gstin))
+        .replace('{fy}', encodeURIComponent(fyParam));
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 12000);
+      try {
+        const resp = await fetch(url, {
+          method: 'GET',
+          headers: { 'x-api-key': customKey, Authorization: customKey },
+          signal: controller.signal,
+        });
+        if (!resp.ok) continue;
+        const json: any = await resp.json().catch(() => null);
+        const list = json?.data?.efiledlist || json?.efiledlist || json?.EFiledlist || [];
+        if (!Array.isArray(list)) continue;
+
+        for (const row of list) {
+          const rtntype = String(row.rtntype || '').toUpperCase();
+          const rp = String(row.ret_prd || '').trim();
+          const status = String(row.status || '').toLowerCase() === 'filed' ? 'FILED' : 'PENDING';
+          const dof = parsePortalDateToIso(row.dof);
+          const arn = row.arn ? String(row.arn).trim() : null;
+          if (!/^\d{6}$/.test(rp) || (rtntype !== 'GSTR1' && rtntype !== 'GSTR3B')) continue;
+
+          const periodMonth = parseInt(rp.slice(0, 2), 10);
+          const periodYear = parseInt(rp.slice(2, 6), 10);
+          const fyLabel = getFyFromMonthYear(periodMonth, periodYear);
+
+          if (rtntype === 'GSTR1') {
+            await pool.query(
+              `INSERT INTO gst_filing_history (
+                 pharmacy_id, gstin, financial_year, return_period, period_month, period_year,
+                 gstr1_status, gstr1_filed_date, gstr1_arn, source, updated_at
+               )
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'GSP_API', CURRENT_TIMESTAMP)
+               ON CONFLICT (pharmacy_id, gstin, return_period) DO UPDATE
+               SET gstr1_status = EXCLUDED.gstr1_status,
+                   gstr1_filed_date = COALESCE(EXCLUDED.gstr1_filed_date, gst_filing_history.gstr1_filed_date),
+                   gstr1_arn = COALESCE(EXCLUDED.gstr1_arn, gst_filing_history.gstr1_arn),
+                   source = 'GSP_API',
+                   updated_at = CURRENT_TIMESTAMP`,
+              [pharmacyId, gstin, fyLabel, rp, periodMonth, periodYear, status, dof, arn]
+            );
+          } else {
+            await pool.query(
+              `INSERT INTO gst_filing_history (
+                 pharmacy_id, gstin, financial_year, return_period, period_month, period_year,
+                 gstr3b_status, gstr3b_filed_date, gstr3b_arn, source, updated_at
+               )
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'GSP_API', CURRENT_TIMESTAMP)
+               ON CONFLICT (pharmacy_id, gstin, return_period) DO UPDATE
+               SET gstr3b_status = EXCLUDED.gstr3b_status,
+                   gstr3b_filed_date = COALESCE(EXCLUDED.gstr3b_filed_date, gst_filing_history.gstr3b_filed_date),
+                   gstr3b_arn = COALESCE(EXCLUDED.gstr3b_arn, gst_filing_history.gstr3b_arn),
+                   source = 'GSP_API',
+                   updated_at = CURRENT_TIMESTAMP`,
+              [pharmacyId, gstin, fyLabel, rp, periodMonth, periodYear, status, dof, arn]
+            );
+          }
+          syncedCount++;
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    return {
+      configured: true,
+      syncedCount,
+      message: syncedCount > 0 ? `Synced ${syncedCount} official filing records.` : 'No additional return filings returned by GSP API.',
     };
   }
 }

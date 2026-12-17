@@ -118,6 +118,73 @@ export class ReportService {
     const data = await response.json();
     return data.data;
   }
+
+  static async getGstFilingHistory(pharmacyId: number, gstin?: string): Promise<GstFilingHistoryResponse> {
+    const qs = gstin ? `?gstin=${encodeURIComponent(gstin)}` : '';
+    const response = await apiFetch(`${API_BASE_URL}/reports/gst-history/${pharmacyId}${qs}`);
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(err.message || err.error || 'Failed to fetch 3-year GST filing history');
+    }
+    const data = await response.json();
+    return data.data;
+  }
+
+  static async importGstPortalJson(
+    pharmacyId: number,
+    files: any[]
+  ): Promise<{ importedCount: number; records: Array<{ returnPeriod: string; formType: string; financialYear: string }> }> {
+    const response = await apiFetch(`${API_BASE_URL}/reports/gst-history/${pharmacyId}/import-json`, {
+      method: 'POST',
+      body: JSON.stringify({ files }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.message || data.error || 'Failed to import GST portal JSON');
+    }
+    return data.data;
+  }
+
+  static async upsertGstFilingRecord(
+    pharmacyId: number,
+    payload: {
+      gstin?: string;
+      returnPeriod: string;
+      gstr1Status: 'FILED' | 'PENDING';
+      gstr1FiledDate?: string | null;
+      gstr1Arn?: string | null;
+      gstr3bStatus: 'FILED' | 'PENDING';
+      gstr3bFiledDate?: string | null;
+      gstr3bArn?: string | null;
+      gstr3bTaxPaid?: number;
+      notes?: string | null;
+    }
+  ): Promise<any> {
+    const response = await apiFetch(`${API_BASE_URL}/reports/gst-history/${pharmacyId}/record`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.message || data.error || 'Failed to update GST filing record');
+    }
+    return data.data;
+  }
+
+  static async syncGstHistoryFromGsp(
+    pharmacyId: number,
+    gstin?: string
+  ): Promise<{ configured: boolean; syncedCount: number; message: string }> {
+    const response = await apiFetch(`${API_BASE_URL}/reports/gst-history/${pharmacyId}/sync-gsp`, {
+      method: 'POST',
+      body: JSON.stringify(gstin ? { gstin } : {}),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(data.message || data.error || 'Failed to sync GST filing history');
+    }
+    return data.data;
+  }
 }
 
 export interface CaTaxFilingData {
@@ -257,5 +324,63 @@ export interface CaTaxFilingData {
       igst: number;
       totalTax: number;
     };
+  };
+}
+
+export interface GstFilingHistoryMonth {
+  financialYear: string;
+  returnPeriod: string;
+  month: number;
+  year: number;
+  label: string;
+  fromDate: string;
+  toDate: string;
+  isFuture: boolean;
+  billsCount: number;
+  purchasesCount: number;
+  posOutwardTaxable: number;
+  posOutwardTax: number;
+  posItcTax: number;
+  posNetPayable: number;
+  gstr1Status: 'FILED' | 'READY' | 'PENDING' | 'UPCOMING';
+  gstr1FiledDate: string | null;
+  gstr1Arn: string | null;
+  gstr1Taxable: number;
+  gstr1Tax: number;
+  gstr3bStatus: 'FILED' | 'READY' | 'PENDING' | 'UPCOMING';
+  gstr3bFiledDate: string | null;
+  gstr3bArn: string | null;
+  gstr3bOutwardTaxable: number;
+  gstr3bOutwardTax: number;
+  gstr3bItc: number;
+  gstr3bTaxPaid: number;
+  displayOutwardTaxable: number;
+  displayOutwardTax: number;
+  displayItc: number;
+  displayNetOrPaid: number;
+  source: string;
+  notes: string | null;
+}
+
+export interface GstFilingHistoryResponse {
+  hasGstin: boolean;
+  liveGspConfigured: boolean;
+  pharmacy: {
+    id: number;
+    name: string;
+    gstin: string | null;
+    state?: string;
+  };
+  financialYears: Array<{ label: string; startYear: number }>;
+  months: GstFilingHistoryMonth[];
+  summary: {
+    monthsTracked: number;
+    gstr1FiledCount: number;
+    gstr3bFiledCount: number;
+    monthsWithPosActivity: number;
+    totalOutwardTaxable3Y: number;
+    totalOutwardTax3Y: number;
+    totalItc3Y: number;
+    totalTaxPaid3Y: number;
   };
 }

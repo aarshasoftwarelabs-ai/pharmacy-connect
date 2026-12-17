@@ -106,6 +106,50 @@ export class ReportController {
     }
   }
 
+  static async getGstFilingHistory(req: Request, res: Response, next: NextFunction) {
+    try {
+      const pharmacyId = (req as any).user!.pharmacyId;
+      const gstin = typeof req.query.gstin === 'string' ? req.query.gstin : undefined;
+      const data = await ReportService.getGstFilingHistory(pharmacyId, gstin);
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async importGstPortalJson(req: Request, res: Response, next: NextFunction) {
+    try {
+      const pharmacyId = (req as any).user!.pharmacyId;
+      const { files, payload } = req.body;
+      const inputs = Array.isArray(files) ? files : payload ? [payload] : Array.isArray(req.body) ? req.body : [req.body];
+      const data = await ReportService.importGstPortalJson(pharmacyId, inputs);
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async upsertGstFilingRecord(req: Request, res: Response, next: NextFunction) {
+    try {
+      const pharmacyId = (req as any).user!.pharmacyId;
+      const data = await ReportService.upsertGstFilingRecord(pharmacyId, req.body);
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async syncGstHistoryFromGsp(req: Request, res: Response, next: NextFunction) {
+    try {
+      const pharmacyId = (req as any).user!.pharmacyId;
+      const gstin = typeof req.body?.gstin === 'string' ? req.body.gstin : undefined;
+      const data = await ReportService.syncGstHistoryFromGsp(pharmacyId, gstin);
+      res.json({ success: true, data });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async getDeadStockReport(req: Request, res: Response, next: NextFunction) {
     try {
       const pharmacyId = (req as any).user!.pharmacyId || parseInt(req.params.pharmacyId);

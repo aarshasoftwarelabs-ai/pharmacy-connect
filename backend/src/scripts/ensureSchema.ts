@@ -523,6 +523,42 @@ export const ensureSchema = async () => {
       console.warn('⚠️ Schedule H1 schema note:', schedErr);
     }
 
+    // 9. GST Filing Compliance & 3-Year History (GSTR-1 / GSTR-3B)
+    try {
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS gst_filing_history (
+          id SERIAL PRIMARY KEY,
+          pharmacy_id INTEGER NOT NULL REFERENCES pharmacies(id) ON DELETE CASCADE,
+          gstin VARCHAR(20) NOT NULL,
+          financial_year VARCHAR(16) NOT NULL,
+          return_period VARCHAR(6) NOT NULL,
+          period_month INTEGER NOT NULL,
+          period_year INTEGER NOT NULL,
+          gstr1_status VARCHAR(20) DEFAULT 'PENDING',
+          gstr1_filed_date DATE,
+          gstr1_arn VARCHAR(64),
+          gstr1_taxable NUMERIC(14,2) DEFAULT 0,
+          gstr1_tax NUMERIC(14,2) DEFAULT 0,
+          gstr3b_status VARCHAR(20) DEFAULT 'PENDING',
+          gstr3b_filed_date DATE,
+          gstr3b_arn VARCHAR(64),
+          gstr3b_outward_taxable NUMERIC(14,2) DEFAULT 0,
+          gstr3b_outward_tax NUMERIC(14,2) DEFAULT 0,
+          gstr3b_itc NUMERIC(14,2) DEFAULT 0,
+          gstr3b_tax_paid NUMERIC(14,2) DEFAULT 0,
+          source VARCHAR(40) DEFAULT 'PORTAL_MANUAL',
+          notes TEXT,
+          updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
+          UNIQUE(pharmacy_id, gstin, return_period)
+        );
+        CREATE INDEX IF NOT EXISTS idx_gst_history_pharm_gstin
+          ON gst_filing_history(pharmacy_id, gstin, period_year DESC, period_month DESC);
+      `);
+      console.log('✅ GST 3-year filing history schema verified.');
+    } catch (gstHistErr) {
+      console.warn('⚠️ GST filing history schema note:', gstHistErr);
+    }
+
     console.log('✅ Database schema verified and updated successfully.');
   } catch (error) {
     console.error('⚠️ Note during schema check:', error);

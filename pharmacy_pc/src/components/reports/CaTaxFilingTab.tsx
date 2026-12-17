@@ -19,18 +19,23 @@ import {
   X,
   Package,
   Layers,
-  ShoppingBag
+  ShoppingBag,
+  History
 } from 'lucide-react';
 import { getPharmacyId } from '../../config/development';
 import { ReportService, ReportDateRange, CaTaxFilingData } from '../../services/reportService';
 import { PharmacyService } from '../../services/pharmacyService';
+import GstComplianceHistoryTab from './GstComplianceHistoryTab';
 
 interface CaTaxFilingTabProps {
   dateRange: ReportDateRange;
+  initialView?: 'MONTHLY' | 'HISTORY';
+  onSelectMonthRange?: (from: string, to: string) => void;
 }
 
-export default function CaTaxFilingTab({ dateRange }: CaTaxFilingTabProps) {
+export default function CaTaxFilingTab({ dateRange, initialView, onSelectMonthRange }: CaTaxFilingTabProps) {
   const navigate = useNavigate();
+  const [viewMode, setViewMode] = useState<'MONTHLY' | 'HISTORY'>(initialView === 'HISTORY' ? 'HISTORY' : 'MONTHLY');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<CaTaxFilingData | null>(null);
@@ -67,8 +72,60 @@ export default function CaTaxFilingTab({ dateRange }: CaTaxFilingTabProps) {
   };
 
   useEffect(() => {
+    if (initialView) {
+      setViewMode(initialView);
+    }
+  }, [initialView]);
+
+  useEffect(() => {
     loadReport();
   }, [dateRange]);
+
+  const viewSwitcher = (
+    <div className="flex flex-wrap items-center justify-between gap-3 mb-5 pb-4 border-b border-slate-100">
+      <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200">
+        <button
+          type="button"
+          onClick={() => setViewMode('MONTHLY')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-black transition ${
+            viewMode === 'MONTHLY'
+              ? 'bg-white text-indigo-600 shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <FileSpreadsheet className="w-3.5 h-3.5" />
+          Monthly GSTR-1 / 2 / 3B Export
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode('HISTORY')}
+          className={`flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-black transition ${
+            viewMode === 'HISTORY'
+              ? 'bg-white text-emerald-700 shadow-sm'
+              : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <History className="w-3.5 h-3.5" />
+          3-Year GST Filing History
+        </button>
+      </div>
+    </div>
+  );
+
+  if (viewMode === 'HISTORY') {
+    return (
+      <div>
+        {viewSwitcher}
+        <GstComplianceHistoryTab
+          onGstinUpdated={loadReport}
+          onOpenMonthReturn={(from, to) => {
+            onSelectMonthRange?.(from, to);
+            setViewMode('MONTHLY');
+          }}
+        />
+      </div>
+    );
+  }
 
   // Handle Quick Add GSTIN submission
   const handleSaveGstin = async () => {
@@ -382,20 +439,26 @@ export default function CaTaxFilingTab({ dateRange }: CaTaxFilingTabProps) {
 
   if (loading) {
     return (
-      <div className="flex flex-col justify-center items-center h-80">
-        <Loader2 className="w-10 h-10 text-indigo-500 animate-spin mb-3" />
-        <p className="text-sm font-bold text-slate-600">Compiling Live CA & GST Tax Filing Reports (GSTR-1, 2 & 3B)...</p>
+      <div>
+        {viewSwitcher}
+        <div className="flex flex-col justify-center items-center h-80">
+          <Loader2 className="w-10 h-10 text-indigo-500 animate-spin mb-3" />
+          <p className="text-sm font-bold text-slate-600">Compiling Live CA & GST Tax Filing Reports (GSTR-1, 2 & 3B)...</p>
+        </div>
       </div>
     );
   }
 
   if (error || !report) {
     return (
-      <div className="p-6 bg-red-50 text-red-700 rounded-3xl flex items-center border border-red-200">
-        <AlertCircle className="w-6 h-6 mr-3 flex-shrink-0" />
-        <div>
-          <h4 className="font-bold text-sm">Failed to Load Tax Reports</h4>
-          <p className="text-xs text-red-600 mt-1">{error || 'Unable to fetch report data from server.'}</p>
+      <div>
+        {viewSwitcher}
+        <div className="p-6 bg-red-50 text-red-700 rounded-3xl flex items-center border border-red-200">
+          <AlertCircle className="w-6 h-6 mr-3 flex-shrink-0" />
+          <div>
+            <h4 className="font-bold text-sm">Failed to Load Tax Reports</h4>
+            <p className="text-xs text-red-600 mt-1">{error || 'Unable to fetch report data from server.'}</p>
+          </div>
         </div>
       </div>
     );
@@ -408,6 +471,7 @@ export default function CaTaxFilingTab({ dateRange }: CaTaxFilingTabProps) {
   if (!hasValidGstin) {
     return (
       <div className="space-y-6">
+        {viewSwitcher}
         <div className="bg-gradient-to-br from-amber-500/10 via-white to-orange-500/10 rounded-[2.5rem] p-8 md:p-12 border-2 border-amber-300 shadow-xl relative overflow-hidden">
           <div className="max-w-2xl mx-auto text-center space-y-6">
             <div className="w-20 h-20 bg-amber-100 border border-amber-300 rounded-3xl flex items-center justify-center mx-auto shadow-sm text-amber-600">
@@ -572,6 +636,7 @@ export default function CaTaxFilingTab({ dateRange }: CaTaxFilingTabProps) {
 
   return (
     <div className="space-y-6">
+      {viewSwitcher}
       {/* 1. Top CA / Tax Summary Banner */}
       <div className="bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white rounded-3xl p-6 shadow-xl border border-slate-800">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 border-b border-white/10">

@@ -15,6 +15,10 @@ router.get('/medicine-requests/:pharmacyId', requirePermission('REPORTS_VIEW'), 
 router.get('/customers/:pharmacyId', requirePermission('CUSTOMERS_VIEW'), ReportController.getCustomerReport);
 router.get('/gst/:pharmacyId', requirePermission('REPORTS_VIEW'), ReportController.getGstReport);
 router.get('/ca-tax-filing/:pharmacyId', requirePermission('REPORTS_VIEW'), ReportController.getCaTaxFilingReport);
+router.get('/gst-history/:pharmacyId', requirePermission('REPORTS_VIEW'), ReportController.getGstFilingHistory);
+router.post('/gst-history/:pharmacyId/import-json', requirePermission('REPORTS_VIEW'), ReportController.importGstPortalJson);
+router.post('/gst-history/:pharmacyId/record', requirePermission('REPORTS_VIEW'), ReportController.upsertGstFilingRecord);
+router.post('/gst-history/:pharmacyId/sync-gsp', requirePermission('REPORTS_VIEW'), ReportController.syncGstHistoryFromGsp);
 router.get('/dead-stock', requirePermission('REPORTS_VIEW'), ReportController.getDeadStockReport);
 router.get('/dead-stock/:pharmacyId', requirePermission('REPORTS_VIEW'), ReportController.getDeadStockReport);
 

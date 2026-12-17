@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { 
   BarChart3, Calendar, IndianRupee, ShoppingBag, 
   Users, Stethoscope, FileText, FileSpreadsheet 
 } from 'lucide-react';
-import { motion, AnimatePresence, Variants } from 'framer-motion';
+import { motion, Variants } from 'framer-motion';
 import { getPharmacyId } from '../config/development';
 import { ReportService, ReportDateRange } from '../services/reportService';
 import SalesTab from '../components/reports/SalesTab';
@@ -58,9 +59,23 @@ export const getDateRange = (rangeType: string): ReportDateRange => {
 };
 
 export default function Reports() {
-  const [activeTab, setActiveTab] = useState<ReportTab>('sales');
+  const [searchParams] = useSearchParams();
+  const initialTabParam = searchParams.get('tab') as ReportTab | null;
+  const initialViewParam = searchParams.get('view') === 'history' ? 'HISTORY' : 'MONTHLY';
+  const [activeTab, setActiveTab] = useState<ReportTab>(
+    initialTabParam && ['sales', 'billing', 'medicine-sales', 'medicine-requests', 'customers', 'gst'].includes(initialTabParam)
+      ? initialTabParam
+      : 'sales'
+  );
   const [dateRangeType, setDateRangeType] = useState('this-month');
   const [customRange, setCustomRange] = useState<ReportDateRange>({ from: '', to: '' });
+
+  useEffect(() => {
+    const t = searchParams.get('tab') as ReportTab | null;
+    if (t && ['sales', 'billing', 'medicine-sales', 'medicine-requests', 'customers', 'gst'].includes(t)) {
+      setActiveTab(t);
+    }
+  }, [searchParams]);
   
   const [summary, setSummary] = useState({
     sales: 0,
@@ -284,22 +299,23 @@ export default function Reports() {
         </div>
 
         <div className="p-6 md:p-8 min-h-[400px]">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={activeTab}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.2 }}
-            >
-              {activeTab === 'sales' && <SalesTab dateRange={currentRange} />}
-              {activeTab === 'billing' && <BillingTab dateRange={currentRange} />}
-              {activeTab === 'medicine-sales' && <MedicineSalesTab dateRange={currentRange} />}
-              {activeTab === 'medicine-requests' && <MedicineRequestsTab dateRange={currentRange} />}
-              {activeTab === 'customers' && <CustomersTab dateRange={currentRange} />}
-              {activeTab === 'gst' && <CaTaxFilingTab dateRange={currentRange} />}
-            </motion.div>
-          </AnimatePresence>
+          <div key={activeTab}>
+            {activeTab === 'sales' && <SalesTab dateRange={currentRange} />}
+            {activeTab === 'billing' && <BillingTab dateRange={currentRange} />}
+            {activeTab === 'medicine-sales' && <MedicineSalesTab dateRange={currentRange} />}
+            {activeTab === 'medicine-requests' && <MedicineRequestsTab dateRange={currentRange} />}
+            {activeTab === 'customers' && <CustomersTab dateRange={currentRange} />}
+            {activeTab === 'gst' && (
+              <CaTaxFilingTab
+                dateRange={currentRange}
+                initialView={initialViewParam}
+                onSelectMonthRange={(from, to) => {
+                  setDateRangeType('custom');
+                  setCustomRange({ from, to });
+                }}
+              />
+            )}
+          </div>
         </div>
       </motion.div>
     </motion.div>
