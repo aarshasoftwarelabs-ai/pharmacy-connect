@@ -1,6 +1,7 @@
 import { Response } from 'express';
 import pool from '../config/database';
 import { AuthenticatedRequest } from '../middleware/auth';
+import { DistributorService } from '../services/distributorService';
 
 export class SupplierController {
   
@@ -32,6 +33,14 @@ export class SupplierController {
         return res.status(404).json({ success: false, message: 'Supplier not found' });
       }
       
+      if (result.rows[0]?.status === 'ACTIVE') {
+        try {
+          await DistributorService.syncSupplierToDistributor(pharmacyId, result.rows[0]);
+        } catch (syncErr) {
+          console.warn('Non-blocking distributor sync warning:', syncErr);
+        }
+      }
+
       res.json({ success: true, data: result.rows[0] });
     } catch (error: any) {
       console.error('Error fetching supplier:', error);
@@ -103,6 +112,12 @@ export class SupplierController {
         ]
       );
 
+      try {
+        await DistributorService.syncSupplierToDistributor(pharmacyId, result.rows[0]);
+      } catch (syncErr) {
+        console.warn('Non-blocking distributor sync warning:', syncErr);
+      }
+
       res.status(201).json({ success: true, data: result.rows[0] });
     } catch (error: any) {
       console.error('Error creating supplier:', error);
@@ -173,6 +188,14 @@ export class SupplierController {
           supplierId, pharmacyId
         ]
       );
+
+      if (result.rows[0]?.status === 'ACTIVE') {
+        try {
+          await DistributorService.syncSupplierToDistributor(pharmacyId, result.rows[0]);
+        } catch (syncErr) {
+          console.warn('Non-blocking distributor sync warning:', syncErr);
+        }
+      }
 
       res.json({ success: true, data: result.rows[0] });
     } catch (error: any) {

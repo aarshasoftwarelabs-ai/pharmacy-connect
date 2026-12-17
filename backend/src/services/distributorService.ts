@@ -17,6 +17,76 @@ export class DistributorService {
     `);
   }
 
+  private static formatSupplierAddress(supplier: any): string | null {
+    const parts = [supplier.address, supplier.city, supplier.state]
+      .map((v: any) => (v ? String(v).trim() : ''))
+      .filter(Boolean);
+    return parts.length > 0 ? parts.join(', ') : null;
+  }
+
+  static async syncSupplierToDistributor(pharmacyId: number, supplier: any) {
+    const name = supplier?.supplier_name ? String(supplier.supplier_name).trim() : '';
+    if (!name) return null;
+
+    const email = supplier.email ? String(supplier.email).trim() : null;
+    const whatsappNumber = supplier.mobile
+      ? String(supplier.mobile).trim()
+      : (supplier.alternate_phone ? String(supplier.alternate_phone).trim() : null);
+    const address = this.formatSupplierAddress(supplier);
+
+    await this.ensureDistributorsTable();
+    const existing = await pool.query(
+      `SELECT id FROM distributors WHERE pharmacy_id = $1 AND LOWER(TRIM(name)) = LOWER(TRIM($2)) LIMIT 1`,
+      [pharmacyId, name]
+    );
+
+    if (existing.rows.length > 0) {
+      const updated = await pool.query(
+        `UPDATE distributors
+         SET name = $1,
+             email = COALESCE($2, email),
+             whatsapp_number = COALESCE($3, whatsapp_number),
+             address = COALESCE($4, address),
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = $5 AND pharmacy_id = $6
+         RETURNING id, name, email, whatsapp_number as "whatsappNumber", address,
+                   created_at as "createdAt", updated_at as "updatedAt"`,
+        [name, email, whatsappNumber, address, existing.rows[0].id, pharmacyId]
+      );
+      return updated.rows[0];
+    }
+
+    const inserted = await pool.query(
+      `INSERT INTO distributors (pharmacy_id, name, email, whatsapp_number, address)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, name, email, whatsapp_number as "whatsappNumber", address,
+                 created_at as "createdAt", updated_at as "updatedAt"`,
+      [pharmacyId, name, email, whatsappNumber, address]
+    );
+    return inserted.rows[0];
+  }
+
+  static async syncDistributorToSupplier(pharmacyId: number, distributor: any) {
+    const name = distributor?.name ? String(distributor.name).trim() : '';
+    if (!name) return;
+
+    const existing = await pool.query(
+      `SELECT id FROM suppliers WHERE pharmacy_id = $1 AND LOWER(TRIM(supplier_name)) = LOWER(TRIM($2)) LIMIT 1`,
+      [pharmacyId, name]
+    );
+    if (existing.rows.length > 0) return;
+
+    const email = distributor.email ? String(distributor.email).trim() : null;
+    const mobile = distributor.whatsappNumber ? String(distributor.whatsappNumber).trim() : null;
+    const address = distributor.address ? String(distributor.address).trim() : null;
+
+    await pool.query(
+      `INSERT INTO suppliers (pharmacy_id, supplier_name, mobile, email, address, status)
+       VALUES ($1, $2, $3, $4, $5, 'ACTIVE')`,
+      [pharmacyId, name, mobile, email, address]
+    );
+  }
+
   static async getDistributors(pharmacyId: number) {
     try {
       const query = `
@@ -26,7 +96,24 @@ export class DistributorService {
         WHERE pharmacy_id = $1
         ORDER BY name ASC;
       `;
-      const result = await pool.query(query, [pharmacyId]);
+      let result = await pool.query(query, [pharmacyId]);
+
+      if (result.rows.length === 0) {
+        const suppliersRes = await pool.query(
+          `SELECT supplier_name, email, mobile, alternate_phone, address, city, state
+           FROM suppliers
+           WHERE pharmacy_id = $1 AND status = 'ACTIVE'
+           ORDER BY supplier_name ASC`,
+          [pharmacyId]
+        );
+        for (const s of suppliersRes.rows) {
+          await this.syncSupplierToDistributor(pharmacyId, s);
+        }
+        if (suppliersRes.rows.length > 0) {
+          result = await pool.query(query, [pharmacyId]);
+        }
+      }
+
       return result.rows;
     } catch (err: any) {
       if (err.code === '42P01') { // relation does not exist
@@ -48,6 +135,11 @@ export class DistributorService {
       `;
       const values = [pharmacyId, data.name, data.email || null, data.whatsappNumber || null, data.address || null];
       const result = await pool.query(query, values);
+      try {
+        await this.syncDistributorToSupplier(pharmacyId, result.rows[0]);
+      } catch (syncErr) {
+        console.warn('Non-blocking supplier sync warning:', syncErr);
+      }
       return result.rows[0];
     } catch (err: any) {
       if (err.code === '42P01') {
