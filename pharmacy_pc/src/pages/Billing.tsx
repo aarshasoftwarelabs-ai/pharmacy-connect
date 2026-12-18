@@ -32,6 +32,7 @@ export default function Billing() {
   const [billSearchQuery, setBillSearchQuery] = useState('');
   const deferredBillSearch = useDeferredValue(billSearchQuery);
   const [billStatusFilter, setBillStatusFilter] = useState<'ALL' | 'PAID' | 'UNPAID' | 'CANCELLED'>('ALL');
+  const [catalogRefreshKey, setCatalogRefreshKey] = useState(0);
   const [pdfFormat, setPdfFormat] = useState<PdfExportFormat>(() => {
     const saved = localStorage.getItem('bill_pdf_format');
     if (saved === '80MM' || saved === '58MM') return saved;
@@ -121,6 +122,7 @@ export default function Billing() {
   }, []);
 
   const handleBillCreated = () => {
+    setCatalogRefreshKey(k => k + 1);
     fetchBillingData(true);
   };
 
@@ -187,6 +189,7 @@ export default function Billing() {
       setReturnError(null);
       await BillingService.cancelBill(returnModalBill.id, reason);
       setReturnModalBill(null);
+      setCatalogRefreshKey(k => k + 1);
       await fetchBillingData(true);
     } catch (e: any) {
       setReturnError(e.message || 'Failed to cancel/return bill');
@@ -229,7 +232,10 @@ export default function Billing() {
         
         <div className="flex items-center gap-3">
           <button
-            onClick={() => fetchBillingData(true)}
+            onClick={() => {
+              setCatalogRefreshKey(k => k + 1);
+              fetchBillingData(true);
+            }}
             disabled={loading || refreshing}
             className="inline-flex items-center px-4 py-2 bg-white border border-slate-200 hover:bg-slate-50 shadow-sm rounded-xl text-sm font-semibold text-slate-700 transition-all focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 disabled:opacity-50"
           >
@@ -275,7 +281,7 @@ export default function Billing() {
                 </button>
               </div>
             ) : (
-              <OfflineBillForm onSuccess={handleBillCreated} />
+              <OfflineBillForm onSuccess={handleBillCreated} catalogRefreshKey={catalogRefreshKey} />
             )}
           </div>
 

@@ -15,9 +15,10 @@ import { ALLOWED_GST_RATES, DEFAULT_GST_RATE, normalizeGstRate } from '../../uti
 
 interface Props {
   onSuccess: () => void;
+  catalogRefreshKey?: number;
 }
 
-export default function OfflineBillForm({ onSuccess }: Props) {
+export default function OfflineBillForm({ onSuccess, catalogRefreshKey = 0 }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [createdBill, setCreatedBill] = useState<Bill | null>(null);
@@ -131,20 +132,27 @@ export default function OfflineBillForm({ onSuccess }: Props) {
     });
   }, []);
 
-  useEffect(() => {
-    fetchMedicines().then(data => {
+  const loadCatalogue = useCallback(async () => {
+    try {
+      const data = await fetchMedicines();
       setCatalogue(data);
       catalogueRef.current = data;
       offlineSyncService.cacheCatalog(data);
-    }).catch(err => {
+    } catch (err) {
       console.warn('Network offline or medicine fetch failed, loading from local offline cache:', err);
       const cached = offlineSyncService.getCachedCatalog();
       if (cached && cached.length > 0) {
         setCatalogue(cached);
         catalogueRef.current = cached;
       }
-    });
+    }
+  }, []);
 
+  useEffect(() => {
+    loadCatalogue();
+  }, [loadCatalogue, catalogRefreshKey]);
+
+  useEffect(() => {
     // Setup live socket connection to listen for mobile scans (authenticated & store-isolated)
     const pharmacyId = getPharmacyId();
     const token = localStorage.getItem('token');
@@ -554,6 +562,7 @@ export default function OfflineBillForm({ onSuccess }: Props) {
       });
 
       setCreatedBill(newBill);
+      loadCatalogue();
     } catch (err: any) {
       setError(err.message || 'Failed to create bill');
     } finally {
@@ -568,6 +577,7 @@ export default function OfflineBillForm({ onSuccess }: Props) {
           bill={createdBill} 
           onClose={() => {
             resetForm();
+            loadCatalogue();
             onSuccess();
           }} 
 

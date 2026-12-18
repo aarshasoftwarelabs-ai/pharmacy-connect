@@ -15,7 +15,8 @@ import {
   ChevronDown,
   Flame,
   FolderSync,
-  BookOpen
+  BookOpen,
+  Tag
 } from 'lucide-react';
 import { fetchMedicines, createMedicine, updateMedicine, deleteMedicine, generateMissingBarcodes, lookupMedicineByBarcode } from '../services/medicineService';
 import { fetchDistributors, Distributor } from '../services/distributorService';
@@ -94,7 +95,7 @@ export default function Inventory() {
       AudioAlert.playBarcodeBeep();
       setBarcodeStatus({ 
         type: 'idle', 
-        message: `ðŸ” Looking up Barcode "${code}"...` 
+        message: `Looking up Barcode "${code}"...` 
       });
 
       let autoFill: any = null;
@@ -690,8 +691,9 @@ export default function Inventory() {
                             <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                               <span className="text-xs text-slate-500">{item.category}</span>
                               {item.barcode && (
-                                <span className="font-mono text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.2 rounded flex items-center">
-                                  ðŸ·ï¸ {item.barcode}
+                                <span className="font-mono text-[10px] font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-1.5 py-0.5 rounded inline-flex items-center gap-1">
+                                  <Tag className="w-2.5 h-2.5 shrink-0" />
+                                  <span>{item.barcode}</span>
                                 </span>
                               )}
                             </div>
