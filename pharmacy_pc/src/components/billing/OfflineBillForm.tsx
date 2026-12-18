@@ -578,108 +578,114 @@ export default function OfflineBillForm({ onSuccess }: Props) {
   }
 
   return (
-    <div className="bg-white rounded-[2rem] border border-slate-200 shadow-sm flex flex-col h-full min-h-[500px] relative overflow-hidden group hover:shadow-md transition-shadow">
-      <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-50 rounded-bl-full -mr-10 -mt-10 transition-transform group-hover:scale-110 pointer-events-none z-0"></div>
-      
-      <div className="p-6 border-b border-slate-100 flex items-center justify-between relative z-10">
-        <h2 className="text-xl font-bold text-slate-800 flex items-center">
-          <Store className="w-6 h-6 mr-3 text-emerald-500" />
-          Point of Sale (POS)
-        </h2>
-        <span className="bg-emerald-100 text-emerald-700 px-3 py-1.5 rounded-xl text-xs font-bold uppercase tracking-wider">
-          Walk-in
-        </span>
+    <div className="bg-white rounded-3xl border border-slate-200 shadow-sm flex flex-col relative overflow-hidden">
+      {/* Compact Header Strip */}
+      <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3 bg-slate-50/60">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+            <Store className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-lg font-extrabold text-slate-900 leading-tight">Point of Sale (POS)</h2>
+            <p className="text-[11px] text-slate-500 font-medium">Fast barcode scan, cart entry &amp; instant checkout</p>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+            </span>
+            <Smartphone className="w-3.5 h-3.5 text-emerald-600" />
+            <span>Mobile Scanner Live Sync ON</span>
+          </div>
+          <span className="bg-emerald-100 text-emerald-800 px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider">
+            Walk-in
+          </span>
+        </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="p-6 flex-1 flex flex-col relative z-10">
+      <form onSubmit={handleSubmit} className="p-5">
         {error && (
-          <div className="mb-5 p-4 bg-red-50 text-red-700 rounded-lg text-sm border border-red-100 flex items-center">
-            <div className="w-2 h-2 rounded-full bg-red-500 mr-2"></div>
+          <div className="mb-4 p-3 bg-red-50 text-red-700 rounded-xl text-xs font-semibold border border-red-200 flex items-center">
+            <div className="w-2 h-2 rounded-full bg-red-500 mr-2 shrink-0"></div>
             {error}
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-          <div>
-            <label className="block text-sm font-semibold text-slate-700 mb-1">Customer Name</label>
-            <input
-              type="text"
-              value={customerName}
-              onChange={(e) => setCustomerName(e.target.value)}
-              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-colors text-sm"
-              required
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-semibold text-slate-700 mb-1">Phone Number (Optional)</label>
-            <input
-              type="tel"
-              value={customerPhone}
-              onChange={(e) => setCustomerPhone(e.target.value)}
-              placeholder="e.g. 9876543210"
-              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-colors text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-semibold text-slate-700 mb-1 flex items-center justify-between">
-              <span>Doctor Name</span>
-              <span className="text-[10px] text-blue-600 bg-blue-50 px-1.5 py-0.2 rounded font-bold border border-blue-200">
-                Schedule H/H1
-              </span>
-            </label>
-            <input
-              type="text"
-              value={doctorName}
-              onChange={(e) => setDoctorName(e.target.value)}
-              placeholder="e.g. Dr. K. P. Sharma"
-              className="w-full px-4 py-2.5 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-colors text-sm"
-            />
-            {items.some(it => {
-              const matched = catalogue.find(m => m.name.toLowerCase() === it.medicineName.trim().toLowerCase());
-              return isScheduleH1MedicineName(it.medicineName, matched?.genericName);
-            }) && !doctorName.trim() && (
-              <p className="text-[11px] text-amber-600 font-bold mt-1">
-                ⚠️ Required for Schedule H1 drug statutory register.
-              </p>
-            )}
-          </div>
-        </div>
-
-        {/* Barcode & QR Scanner Bar */}
-        <div className="mb-5 p-3.5 bg-gradient-to-r from-emerald-50 via-teal-50 to-indigo-50 border border-emerald-200 rounded-2xl shadow-sm">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1.5">
-              <Barcode className="w-3.5 h-3.5 text-emerald-600" />
-              Scan Barcode / SKU
-            </span>
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100/90 border border-emerald-300 text-emerald-800 text-[11px] font-bold shadow-sm">
-              <span className="relative flex h-2.5 w-2.5">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
-              </span>
-              <Smartphone className="w-3.5 h-3.5 text-emerald-700" />
-              <span>📱 Mobile Phone Scanner Connected (Live Sync ON)</span>
-            </div>
-          </div>
-
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-            <div className="flex-1 flex items-center gap-2">
-              <div className="flex-1 relative">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          {/* LEFT 8 COLS: Customer Strip + Barcode Scanner + Cart Items */}
+          <div className="lg:col-span-8 space-y-4">
+            {/* Compact Customer Strip */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Customer Name</label>
                 <input
-                  ref={barcodeInputRef}
                   type="text"
-                  value={barcodeInput}
-                  onChange={(e) => setBarcodeInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleBarcodeScan(barcodeInput);
-                    }
-                  }}
-                  placeholder="Scan from Mobile App, or enter Barcode / SKU here & press Enter..."
-                  className="w-full pl-3 pr-20 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500 shadow-inner"
+                  value={customerName}
+                  onChange={(e) => setCustomerName(e.target.value)}
+                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-colors text-sm font-medium"
+                  required
                 />
-                <div className="absolute right-1.5 top-1.5 flex items-center">
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Phone Number (Optional)</label>
+                <input
+                  type="tel"
+                  value={customerPhone}
+                  onChange={(e) => setCustomerPhone(e.target.value)}
+                  placeholder="e.g. 9876543210"
+                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-colors text-sm"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1 flex items-center justify-between">
+                  <span>Doctor Name</span>
+                  <span className="text-[10px] text-blue-600 bg-blue-50 px-1.5 py-0.2 rounded font-bold border border-blue-200">
+                    Schedule H/H1
+                  </span>
+                </label>
+                <input
+                  type="text"
+                  value={doctorName}
+                  onChange={(e) => setDoctorName(e.target.value)}
+                  placeholder="e.g. Dr. K. P. Sharma"
+                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-colors text-sm"
+                />
+                {items.some(it => {
+                  const matched = catalogue.find(m => m.name.toLowerCase() === it.medicineName.trim().toLowerCase());
+                  return isScheduleH1MedicineName(it.medicineName, matched?.genericName);
+                }) && !doctorName.trim() && (
+                  <p className="text-[11px] text-amber-600 font-bold mt-1">
+                    Required for Schedule H1 statutory register.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Slim Barcode & SKU Quick Scan Bar */}
+            <div className="p-3 bg-gradient-to-r from-emerald-50/90 via-teal-50/70 to-slate-50 border border-emerald-200/80 rounded-2xl">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-800 shrink-0 pl-1">
+                  <Barcode className="w-4 h-4 text-emerald-600" />
+                  <span>Scan SKU:</span>
+                </div>
+                <div className="flex-1 relative">
+                  <input
+                    ref={barcodeInputRef}
+                    type="text"
+                    value={barcodeInput}
+                    onChange={(e) => setBarcodeInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleBarcodeScan(barcodeInput);
+                      }
+                    }}
+                    placeholder="Scan from Mobile App, or enter Barcode / SKU & press Enter..."
+                    className="w-full pl-3 pr-20 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
                   <button
                     type="button"
                     onClick={() => {
@@ -687,7 +693,7 @@ export default function OfflineBillForm({ onSuccess }: Props) {
                         handleBarcodeScan(barcodeInput);
                       }
                     }}
-                    className="px-3.5 py-1 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold transition-all shadow-sm flex items-center gap-1"
+                    className="absolute right-1.5 top-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1"
                     title="Find Medicine"
                   >
                     <Search className="w-3.5 h-3.5" />
@@ -695,307 +701,290 @@ export default function OfflineBillForm({ onSuccess }: Props) {
                   </button>
                 </div>
               </div>
-            </div>
-          </div>
 
-          {/* Scan Status Feedback */}
-          {barcodeStatus && (
-            <div className={`mt-2.5 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center transition-all ${
-              barcodeStatus.type === 'success' 
-                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' 
-                : 'bg-red-100 text-red-800 border border-red-300'
-            }`}>
-              {barcodeStatus.type === 'success' ? (
-                <CheckCircle className="w-4 h-4 mr-1.5 text-emerald-600" />
+              {barcodeStatus && (
+                <div className={`mt-2 px-3 py-1.5 rounded-xl text-xs font-bold flex items-center ${
+                  barcodeStatus.type === 'success'
+                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                    : 'bg-red-100 text-red-800 border border-red-300'
+                }`}>
+                  {barcodeStatus.type === 'success' ? (
+                    <CheckCircle className="w-4 h-4 mr-1.5 text-emerald-600" />
+                  ) : (
+                    <AlertTriangle className="w-4 h-4 mr-1.5 text-red-600" />
+                  )}
+                  {barcodeStatus.message}
+                </div>
+              )}
+            </div>
+
+            {/* Live Mobile Scan Banner Alert */}
+            {mobileScanAlert && (
+              <div className="p-3 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-2xl shadow-sm border border-emerald-400 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <Smartphone className="w-5 h-5 text-white shrink-0" />
+                  <div className="text-xs">
+                    <span className="font-extrabold uppercase tracking-wider text-emerald-100 block text-[10px]">
+                      Scanned from Mobile by {mobileScanAlert.scannedBy}
+                    </span>
+                    <span className="font-bold text-sm">
+                      {mobileScanAlert.medicineName} × {mobileScanAlert.quantity} (₹{mobileScanAlert.unitPrice.toFixed(2)})
+                    </span>
+                  </div>
+                </div>
+                <span className="text-xs font-bold px-2.5 py-1 bg-white text-emerald-700 rounded-lg shrink-0">
+                  Added ✓
+                </span>
+              </div>
+            )}
+
+            {/* Cart Items Header & List */}
+            <div>
+              <div className="flex justify-between items-center mb-2.5">
+                <h4 className="text-sm font-extrabold text-slate-800 flex items-center gap-2">
+                  Cart Items
+                  <span className="text-xs font-bold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-full border border-slate-200">
+                    {items.length} {items.length === 1 ? 'Item' : 'Items'}
+                  </span>
+                </h4>
+
+                <div className="flex items-center gap-2">
+                  {items.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleClearCart}
+                      className="text-xs flex items-center text-rose-600 hover:text-rose-700 hover:bg-rose-50 border border-rose-200 font-semibold px-2.5 py-1.5 rounded-lg transition-colors"
+                      title="Clear all medicines from cart"
+                    >
+                      <Trash2 className="w-3.5 h-3.5 mr-1" /> Clear Cart
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleAddItem}
+                    className="text-xs flex items-center text-white bg-emerald-600 hover:bg-emerald-700 font-bold px-3 py-1.5 rounded-lg shadow-sm transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5 mr-1" /> Add Product
+                  </button>
+                </div>
+              </div>
+
+              {items.length === 0 ? (
+                <div className="py-7 px-4 text-center border-2 border-dashed border-slate-200 rounded-2xl bg-slate-50/60 flex flex-col items-center justify-center">
+                  <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-2 border border-emerald-100">
+                    <Barcode className="w-5 h-5" />
+                  </div>
+                  <p className="text-sm font-bold text-slate-800">Billing Cart is Empty</p>
+                  <p className="text-xs text-slate-500 mt-0.5 max-w-md">
+                    Scan a medicine barcode above or click below to search medicine manually.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleAddItem}
+                    className="mt-3 inline-flex items-center gap-1.5 text-xs font-bold px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-sm transition-all"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Add Medicine Manually
+                  </button>
+                </div>
               ) : (
-                <AlertTriangle className="w-4 h-4 mr-1.5 text-red-600" />
-              )}
-              {barcodeStatus.message}
-            </div>
-          )}
-        </div>
+                <div className="space-y-2.5 max-h-[360px] overflow-y-auto pr-1 custom-scrollbar">
+                  {items.map((item, index) => {
+                    const matchedMed = catalogue.find(m =>
+                      m.name.toLowerCase() === item.medicineName.trim().toLowerCase() ||
+                      (item.medicineName && item.medicineName.toLowerCase().startsWith(m.name.toLowerCase()))
+                    );
+                    const isOutOfStock = matchedMed ? (matchedMed.currentStock <= 0 || (matchedMed.stock ?? 0) <= 0) : false;
+                    const substitutes = (matchedMed && matchedMed.genericName && matchedMed.genericName.toLowerCase() !== 'general formulation')
+                      ? catalogue.filter(m =>
+                          m.id !== matchedMed.id &&
+                          (m.currentStock > 0 || (m.stock ?? 0) > 0) &&
+                          m.genericName &&
+                          (
+                            m.genericName.trim().toLowerCase() === matchedMed.genericName.trim().toLowerCase() ||
+                            m.genericName.toLowerCase().includes(matchedMed.genericName.trim().toLowerCase()) ||
+                            matchedMed.genericName.trim().toLowerCase().includes(m.genericName.toLowerCase())
+                          )
+                        ).slice(0, 5)
+                      : [];
+                    const showSubs = isOutOfStock || expandedSubIndex === index;
 
-        <div className="flex-1 min-h-[250px]">
-          {/* Live Mobile Scan Banner Alert */}
-          {mobileScanAlert && (
-            <div className="mb-3.5 p-3.5 bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 text-white rounded-2xl shadow-lg border border-emerald-400 flex items-center justify-between animate-pulse">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-white/20 flex items-center justify-center shrink-0">
-                  <Smartphone className="w-5 h-5 text-white" />
-                </div>
-                <div>
-                  <div className="text-[10px] uppercase tracking-wider text-emerald-200 font-extrabold flex items-center gap-1">
-                    <Sparkles className="w-3.5 h-3.5" /> Scanned from Mobile by {mobileScanAlert.scannedBy}
-                  </div>
-                  <div className="text-sm font-bold">
-                    {mobileScanAlert.medicineName} <span className="text-emerald-200 font-semibold">× {mobileScanAlert.quantity} (₹{mobileScanAlert.unitPrice.toFixed(2)})</span>
-                  </div>
-                </div>
-              </div>
-              <span className="text-xs font-bold px-3 py-1.5 bg-white text-emerald-700 rounded-xl shadow-sm shrink-0">
-                Added to Bill ✓
-              </span>
-            </div>
-          )}
-
-          <div className="flex justify-between items-center mb-3">
-            <h4 className="text-sm font-bold text-slate-800 flex items-center gap-2">
-              Cart Items
-              <span className="text-xs font-semibold text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-full border border-slate-200">
-                {items.length} {items.length === 1 ? 'Item' : 'Items'}
-              </span>
-            </h4>
-            
-            <div className="flex items-center gap-2">
-              {items.length > 0 && (
-                <button 
-                  type="button" 
-                  onClick={handleClearCart}
-                  className="text-xs flex items-center text-rose-600 hover:text-rose-700 hover:bg-rose-50 border border-rose-200 font-semibold px-2.5 py-1.5 rounded-lg transition-colors"
-                  title="Clear all medicines from cart"
-                >
-                  <Trash2 className="w-3.5 h-3.5 mr-1" /> Clear Cart
-                </button>
-              )}
-              <button 
-                type="button" 
-                onClick={handleAddItem}
-                className="text-xs flex items-center text-white bg-emerald-600 hover:bg-emerald-700 font-semibold px-3 py-1.5 rounded-lg shadow-sm transition-colors"
-              >
-                <Plus className="w-3.5 h-3.5 mr-1" /> Add Product
-              </button>
-            </div>
-          </div>
-
-          {items.length === 0 ? (
-            <div className="py-10 px-4 text-center border-2 border-dashed border-slate-200 rounded-xl bg-slate-50/70 flex flex-col items-center justify-center transition-all">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-2.5 shadow-sm border border-emerald-100">
-                <Barcode className="w-6 h-6" />
-              </div>
-              <p className="text-sm font-bold text-slate-800">Billing Cart is Empty</p>
-              <p className="text-xs text-slate-500 mt-1 max-w-sm">
-                Scan medicine barcode via mobile/USB scanner, or click below to search medicine manually.
-              </p>
-              <button
-                type="button"
-                onClick={handleAddItem}
-                className="mt-3.5 inline-flex items-center gap-1.5 text-xs font-semibold px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg shadow-sm hover:shadow transition-all"
-              >
-                <Plus className="w-3.5 h-3.5" /> Add Medicine Manually
-              </button>
-            </div>
-          ) : (
-            <div className="space-y-3 pb-2">
-              {items.map((item, index) => {
-                const matchedMed = catalogue.find(m => 
-                  m.name.toLowerCase() === item.medicineName.trim().toLowerCase() ||
-                  (item.medicineName && item.medicineName.toLowerCase().startsWith(m.name.toLowerCase()))
-                );
-                const isOutOfStock = matchedMed ? (matchedMed.currentStock <= 0 || (matchedMed.stock ?? 0) <= 0) : false;
-                const substitutes = (matchedMed && matchedMed.genericName && matchedMed.genericName.toLowerCase() !== 'general formulation')
-                  ? catalogue.filter(m => 
-                      m.id !== matchedMed.id && 
-                      (m.currentStock > 0 || (m.stock ?? 0) > 0) &&
-                      m.genericName &&
-                      (
-                        m.genericName.trim().toLowerCase() === matchedMed.genericName.trim().toLowerCase() ||
-                        m.genericName.toLowerCase().includes(matchedMed.genericName.trim().toLowerCase()) ||
-                        matchedMed.genericName.trim().toLowerCase().includes(m.genericName.toLowerCase())
-                      )
-                    ).slice(0, 5)
-                  : [];
-                const showSubs = isOutOfStock || expandedSubIndex === index;
-
-                return (
-                  <div key={index} className="grid grid-cols-12 gap-3 items-center p-3 bg-slate-50 rounded-lg border border-slate-100 group hover:border-emerald-200 transition-colors">
-                    <div className="col-span-12 xl:col-span-4">
-                      <MedicineSearchDropdown
-                        catalogue={catalogue}
-                        value={item.medicineName}
-                        onChange={(val, med) => handleItemChange(index, 'medicineName', val, med)}
-                        placeholder="Medicine / Product Name"
-                        className="w-full"
-                      />
-                      {item.medicineName && (
-                        <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                    return (
+                      <div key={index} className="grid grid-cols-12 gap-2.5 items-center p-2.5 bg-slate-50 rounded-xl border border-slate-200/80 hover:border-emerald-300 transition-colors">
+                        <div className="col-span-12 xl:col-span-5">
+                          <MedicineSearchDropdown
+                            catalogue={catalogue}
+                            value={item.medicineName}
+                            onChange={(val, med) => handleItemChange(index, 'medicineName', val, med)}
+                            placeholder="Medicine / Product Name"
+                            className="w-full"
+                          />
+                          {item.medicineName && (
+                            <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                              <button
+                                type="button"
+                                onClick={() => handleToggleLooseTablet(index)}
+                                className={`px-2 py-0.5 rounded text-[10px] font-bold border transition-all inline-flex items-center gap-1 ${
+                                  item.isLooseTablet
+                                    ? 'bg-amber-100 text-amber-800 border-amber-300'
+                                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                                }`}
+                                title="Switch between Full Strip and Loose Tablet cut"
+                              >
+                                {item.isLooseTablet ? 'Loose Tab' : 'Full Strip'}
+                              </button>
+                              {item.isLooseTablet && (
+                                <span className="text-[10px] text-amber-700 font-semibold">
+                                  (₹{(item.stripPrice || (item.unitPrice * (item.packCount || 10))).toFixed(2)} / {item.packCount || 10} tabs)
+                                </span>
+                              )}
+                              {isScheduleH1MedicineName(item.medicineName, matchedMed?.genericName) && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-red-100 text-red-800 border border-red-200">
+                                  Sched H1
+                                </span>
+                              )}
+                              {matchedMed && matchedMed.genericName && (
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedSubIndex(expandedSubIndex === index ? null : index)}
+                                  className={`px-2 py-0.5 rounded text-[10px] font-semibold border transition-all inline-flex items-center gap-1 ${
+                                    expandedSubIndex === index
+                                      ? 'bg-indigo-600 text-white border-indigo-700'
+                                      : 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
+                                  }`}
+                                >
+                                  Alternatives
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                        <div className="col-span-3 xl:col-span-2">
+                          <input
+                            type="number"
+                            min="1"
+                            placeholder="Qty"
+                            value={item.quantity}
+                            onChange={(e) => handleItemChange(index, 'quantity', parseInt(e.target.value) || 0)}
+                            className="w-full px-2.5 py-1.5 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm bg-white font-semibold"
+                            required
+                          />
+                        </div>
+                        <div className="col-span-4 xl:col-span-2 relative">
+                          <span className="absolute left-2.5 top-2 text-slate-400 text-xs font-medium">₹</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="0.01"
+                            placeholder="Price"
+                            value={item.unitPrice || ''}
+                            onChange={(e) => handleItemChange(index, 'unitPrice', parseFloat(e.target.value) || 0)}
+                            className="w-full pl-6 pr-2 py-1.5 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm bg-white font-semibold"
+                            required
+                          />
+                        </div>
+                        <div className="col-span-3 xl:col-span-1">
+                          <select
+                            value={item.gstRate}
+                            onChange={(e) => handleItemChange(index, 'gstRate', normalizeGstRate(e.target.value))}
+                            className="w-full px-1.5 py-1.5 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs font-bold bg-white"
+                          >
+                            {ALLOWED_GST_RATES.map(rate => (
+                              <option key={rate} value={rate}>{rate}%</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="col-span-2 xl:col-span-2 flex items-center justify-end gap-1.5">
+                          <span className="text-xs font-bold text-slate-800 whitespace-nowrap">
+                            ₹{(item.quantity * item.unitPrice).toFixed(2)}
+                          </span>
                           <button
                             type="button"
-                            onClick={() => handleToggleLooseTablet(index)}
-                            className={`px-2 py-0.5 rounded text-[11px] font-bold border transition-all inline-flex items-center gap-1 ${
-                              item.isLooseTablet 
-                                ? 'bg-amber-100 text-amber-800 border-amber-300 hover:bg-amber-200 shadow-2xs' 
-                                : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100 shadow-2xs'
-                            }`}
-                            title="Click to switch between Full Strip and Loose Tablet cut"
+                            onClick={() => handleRemoveItem(index)}
+                            title={`Remove ${item.medicineName || 'this medicine'} from bill`}
+                            className="p-1.5 text-rose-500 hover:text-white hover:bg-rose-500 rounded-lg transition-colors"
                           >
-                            {item.isLooseTablet ? '💊 Loose Tab' : '📦 Full Strip'}
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
-                          {item.isLooseTablet && (
-                            <span className="text-[10px] text-amber-700 font-semibold">
-                              (₹{(item.stripPrice || (item.unitPrice * (item.packCount || 10))).toFixed(2)} / {item.packCount || 10} tabs)
-                            </span>
-                          )}
-                          {isScheduleH1MedicineName(item.medicineName, matchedMed?.genericName) && (
-                            <span className="px-1.5 py-0.5 rounded text-[10px] font-extrabold bg-red-100 text-red-800 border border-red-200" title="Schedule H1 Prescription Drug - Requires Doctor Name">
-                              ⚠️ Sched H1
-                            </span>
-                          )}
-                          {matchedMed && matchedMed.genericName && (
-                            <button
-                              type="button"
-                              onClick={() => setExpandedSubIndex(expandedSubIndex === index ? null : index)}
-                              className={`px-2 py-0.5 rounded text-[11px] font-semibold border transition-all inline-flex items-center gap-1 ${
-                                expandedSubIndex === index
-                                  ? 'bg-indigo-600 text-white border-indigo-700'
-                                  : 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100'
-                              }`}
-                              title="View alternative brands with same chemical salt"
-                            >
-                              ⚡ Alternatives
-                            </button>
-                          )}
                         </div>
-                      )}
-                    </div>
-                    <div className="col-span-3 xl:col-span-2">
-                      <input
-                        type="number"
-                        min="1"
-                        placeholder="Qty"
-                        value={item.quantity}
-                        onChange={(e) => handleItemChange(index, 'quantity', parseInt(e.target.value) || 0)}
-                        className="w-full px-3 py-2 border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm bg-white font-medium"
-                        required
-                      />
-                    </div>
-                    <div className="col-span-5 xl:col-span-2 relative">
-                      <span className="absolute left-3 top-2.5 text-slate-400 text-sm font-medium">₹</span>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        placeholder="Price"
-                        value={item.unitPrice || ''}
-                        onChange={(e) => handleItemChange(index, 'unitPrice', parseFloat(e.target.value) || 0)}
-                        className="w-full pl-7 pr-3 py-2 border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm bg-white font-medium"
-                        required
-                      />
-                    </div>
-                    <div className="col-span-4 xl:col-span-2">
-                      <select
-                        value={item.gstRate}
-                        onChange={(e) => handleItemChange(index, 'gstRate', normalizeGstRate(e.target.value))}
-                        className="w-full px-3 py-2 border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm bg-white"
-                      >
-                        {ALLOWED_GST_RATES.map(rate => (
-                          <option key={rate} value={rate}>{rate}%</option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="col-span-10 xl:col-span-1 text-right text-sm font-semibold text-slate-700">
-                      ₹{(item.quantity * item.unitPrice).toFixed(2)}
-                    </div>
-                    <div className="col-span-2 xl:col-span-1 flex justify-end">
-                      <button 
-                        type="button"
-                        onClick={() => handleRemoveItem(index)}
-                        title={`Remove ${item.medicineName || 'this medicine'} from bill`}
-                        className="p-2 text-rose-500 hover:text-white hover:bg-rose-500 rounded-lg border border-transparent hover:border-rose-600 transition-all shadow-none hover:shadow-sm flex items-center justify-center group/del"
-                      >
-                        <Trash2 className="w-4 h-4 transition-transform group-hover/del:scale-110" />
-                      </button>
-                    </div>
 
-                    {/* 1-Click Generic Salt Substitute Brand Finder Banner */}
-                    {item.medicineName && showSubs && (
-                      <div className="col-span-12 mt-2 p-2.5 bg-amber-50/90 border border-amber-200 rounded-lg">
-                        <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
-                          <span className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
-                            <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                            <span>
-                              {isOutOfStock ? `"${matchedMed?.name}" is Out of Stock!` : `Same Salt Brands for "${matchedMed?.name}":`}
-                              {matchedMed?.genericName ? ` (${matchedMed.genericName})` : ''}
-                            </span>
-                          </span>
-                        </div>
-                        {substitutes.length > 0 ? (
-                          <div className="flex flex-wrap gap-2">
-                            {substitutes.map(sub => (
-                              <button
-                                key={sub.id}
-                                type="button"
-                                onClick={() => handleItemChange(index, 'medicineName', sub.name, sub)}
-                                className="px-2.5 py-1 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 hover:border-emerald-500 rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-2xs transition-all cursor-pointer group"
-                                title={`Click to replace with ${sub.name}`}
-                              >
-                                <span className="font-extrabold text-emerald-700 group-hover:underline">⚡ {sub.name}</span>
-                                {sub.strength && (
-                                  <span className="bg-blue-100 text-blue-700 px-1.5 py-0.2 rounded text-[10px] font-bold">
-                                    {sub.strength}
-                                  </span>
-                                )}
-                                <span className="text-slate-600 font-medium">₹{sub.sellingPrice}</span>
-                                <span className="text-emerald-700 bg-emerald-100 font-bold px-1.5 py-0.2 rounded text-[10px]">
-                                  Stock: {sub.currentStock}
+                        {item.medicineName && showSubs && (
+                          <div className="col-span-12 mt-1 p-2.5 bg-amber-50/90 border border-amber-200 rounded-xl">
+                            <div className="flex items-center justify-between gap-2 mb-1.5 flex-wrap">
+                              <span className="text-xs font-bold text-amber-900 flex items-center gap-1.5">
+                                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                <span>
+                                  {isOutOfStock ? `"${matchedMed?.name}" is Out of Stock!` : `Same Salt Brands for "${matchedMed?.name}":`}
+                                  {matchedMed?.genericName ? ` (${matchedMed.genericName})` : ''}
                                 </span>
-                              </button>
-                            ))}
-                          </div>
-                        ) : (
-                          <div className="text-[11px] text-amber-700 italic">
-                            No in-stock substitute found in inventory with salt: {matchedMed?.genericName || 'this formula'}
+                              </span>
+                            </div>
+                            {substitutes.length > 0 ? (
+                              <div className="flex flex-wrap gap-2">
+                                {substitutes.map(sub => (
+                                  <button
+                                    key={sub.id}
+                                    type="button"
+                                    onClick={() => handleItemChange(index, 'medicineName', sub.name, sub)}
+                                    className="px-2.5 py-1 bg-white hover:bg-emerald-50 text-emerald-800 border border-emerald-300 hover:border-emerald-500 rounded-lg text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                                  >
+                                    <span className="font-extrabold text-emerald-700">{sub.name}</span>
+                                    {sub.strength && (
+                                      <span className="bg-blue-100 text-blue-700 px-1.5 rounded text-[10px] font-bold">
+                                        {sub.strength}
+                                      </span>
+                                    )}
+                                    <span className="text-slate-600 font-medium">₹{sub.sellingPrice}</span>
+                                    <span className="text-emerald-700 bg-emerald-100 font-bold px-1.5 rounded text-[10px]">
+                                      Stock: {sub.currentStock}
+                                    </span>
+                                  </button>
+                                ))}
+                              </div>
+                            ) : (
+                              <div className="text-[11px] text-amber-700 italic">
+                                No in-stock substitute found in inventory with salt: {matchedMed?.genericName || 'this formula'}
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
-                    )}
-                  </div>
-                );
-              })}
+                    );
+                  })}
+                </div>
+              )}
             </div>
-          )}
-        </div>
+          </div>
 
-        <div className="border-t border-slate-200 pt-5 mt-6 bg-slate-50 -mx-6 -mb-6 p-6 rounded-b-xl">
-          <div className="flex flex-col md:flex-row justify-between gap-8">
-            {/* Left Side: Payment Details */}
-            <div className="flex-1 max-w-md">
-              <h4 className="text-sm font-bold text-slate-800 mb-3">Payment Details</h4>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 mb-4">
+          {/* RIGHT 4 COLS: Compact Instant Checkout Card (Zero Scroll) */}
+          <div className="lg:col-span-4 bg-slate-50/90 border border-slate-200 rounded-2xl p-4 space-y-3.5">
+            <div>
+              <h4 className="text-xs font-extrabold text-slate-600 uppercase tracking-wider mb-2">Payment Mode</h4>
+              <div className="grid grid-cols-4 gap-1.5">
                 {['CASH', 'UPI', 'CARD', 'CREDIT'].map((mode) => (
                   <button
                     key={mode}
                     type="button"
                     onClick={() => setPaymentMode(mode)}
-                    className={`py-2 px-3 text-sm font-semibold rounded-lg border-2 transition-all ${
-                      paymentMode === mode 
-                        ? 'border-emerald-500 bg-emerald-50 text-emerald-700' 
-                        : 'border-slate-200 bg-white text-slate-500 hover:border-emerald-200'
+                    className={`py-2 px-1.5 text-xs font-extrabold rounded-xl border transition-all ${
+                      paymentMode === mode
+                        ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm'
+                        : 'border-slate-200 bg-white text-slate-600 hover:border-emerald-300'
                     }`}
                   >
                     {mode === 'CREDIT' ? 'UDHAR' : mode}
                   </button>
                 ))}
               </div>
-              <div className="bg-white p-4 rounded-lg border border-slate-200">
-                <label className="block text-xs font-semibold text-slate-500 mb-1">Add Order Note (Optional)</label>
-                <textarea 
-                  rows={2}
-                  value={orderNote}
-                  onChange={(e) => setOrderNote(e.target.value)}
-                  className="w-full text-sm border-none focus:ring-0 p-0 resize-none text-slate-700" 
-                  placeholder="Any special instructions..."
-                ></textarea>
-              </div>
             </div>
 
-            {/* Right Side: Totals */}
-            <div className="flex-1 max-w-md w-full">
-              <div className="flex justify-between items-center mb-3">
-                <span className="text-sm font-medium text-slate-500">Subtotal</span>
-                <span className="font-semibold text-slate-900">₹{subtotal.toFixed(2)}</span>
+            <div className="space-y-2 pt-2 border-t border-slate-200/80 text-xs">
+              <div className="flex justify-between items-center">
+                <span className="font-semibold text-slate-500">Subtotal</span>
+                <span className="font-bold text-slate-900">₹{subtotal.toFixed(2)}</span>
               </div>
-              <div className="flex justify-between items-center mb-4">
-                <span className="text-sm font-medium text-slate-500">Discount (₹)</span>
+
+              <div className="flex justify-between items-center">
+                <span className="font-semibold text-slate-500">Discount (₹)</span>
                 <input
                   type="number"
                   min="0"
@@ -1003,51 +992,60 @@ export default function OfflineBillForm({ onSuccess }: Props) {
                   step="0.01"
                   value={discount || ''}
                   onChange={(e) => setDiscount(parseFloat(e.target.value) || 0)}
-                  className="w-24 px-2 py-1 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-emerald-500 text-sm text-right bg-white"
+                  placeholder="0.00"
+                  className="w-24 px-2.5 py-1 border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-emerald-500 text-xs font-bold text-right bg-white"
                 />
               </div>
-              <div className="flex justify-between items-center mb-2">
-                <span className="text-xs font-medium text-slate-500">Tax Mode</span>
+
+              <div className="flex justify-between items-center">
+                <span className="font-semibold text-slate-500">Tax Mode</span>
                 <button
                   type="button"
                   onClick={() => setIsMrpInclusive(prev => !prev)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors ${
+                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border transition-colors ${
                     isMrpInclusive
                       ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                       : 'bg-amber-50 text-amber-700 border-amber-200'
                   }`}
-                  title="Switch between MRP-Inclusive GST (standard retail) and GST-Exclusive billing"
                 >
                   {isMrpInclusive ? 'MRP Inclusive GST' : 'GST Exclusive (+Tax)'}
                 </button>
               </div>
-              <div className="flex justify-between items-center mb-2">
-                <span className="text-xs font-medium text-slate-400">Taxable Amount</span>
-                <span className="text-xs font-semibold text-slate-700">₹{totalTaxableAmount.toFixed(2)}</span>
+
+              <div className="flex justify-between items-center text-[11px] text-slate-500">
+                <span>Taxable: ₹{totalTaxableAmount.toFixed(2)}</span>
+                <span>GST: ₹{totalGst.toFixed(2)}</span>
               </div>
-              <div className="flex justify-between items-center mb-2">
-                <span className="text-xs font-medium text-slate-400">Total GST</span>
-                <span className="text-xs font-semibold text-slate-700">₹{totalGst.toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between items-center pt-3 border-t border-slate-200 mb-6">
-                <span className="text-lg font-bold text-slate-800">Total Payable</span>
-                <span className="text-2xl font-bold text-emerald-600">₹{total.toFixed(2)}</span>
-              </div>
-              
-              <button
-                type="submit"
-                disabled={loading || items.length === 0}
-                className="w-full flex items-center justify-center px-6 py-3.5 bg-gradient-to-r from-emerald-500 to-teal-600 border border-transparent rounded-lg shadow-md text-base font-bold text-white hover:from-emerald-600 hover:to-teal-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed transition-all transform hover:-translate-y-0.5"
-                title={items.length === 0 ? 'Add medicines to cart to complete billing' : 'Complete Billing'}
-              >
-                {loading ? (
-                  <Loader2 className="w-5 h-5 mr-2 animate-spin" />
-                ) : (
-                  <IndianRupee className="w-5 h-5 mr-2" />
-                )}
-                Complete Billing
-              </button>
             </div>
+
+            <div className="bg-white px-3 py-2 rounded-xl border border-slate-200">
+              <input
+                type="text"
+                value={orderNote}
+                onChange={(e) => setOrderNote(e.target.value)}
+                className="w-full text-xs border-none focus:ring-0 focus:outline-none text-slate-700 placeholder-slate-400"
+                placeholder="Order note (optional)..."
+              />
+            </div>
+
+            <div className="pt-2.5 border-t border-slate-200 flex items-center justify-between">
+              <span className="text-sm font-extrabold text-slate-800">Total Payable</span>
+              <span className="text-2xl font-black text-emerald-600">₹{total.toFixed(2)}</span>
+            </div>
+
+            <button
+              type="submit"
+              disabled={loading || items.length === 0}
+              className="w-full flex items-center justify-center px-5 py-3 bg-gradient-to-r from-emerald-500 to-teal-600 rounded-xl shadow-md text-sm font-black text-white hover:from-emerald-600 hover:to-teal-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
+              title={items.length === 0 ? 'Add medicines to cart to complete billing' : 'Complete Billing'}
+            >
+              {loading ? (
+                <Loader2 className="w-4 h-4 mr-2 animate-spin" />
+              ) : (
+                <IndianRupee className="w-4 h-4 mr-2" />
+              )}
+              Complete Billing
+            </button>
           </div>
         </div>
       </form>

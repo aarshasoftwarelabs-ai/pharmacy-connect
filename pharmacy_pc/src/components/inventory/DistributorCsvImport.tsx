@@ -20,47 +20,16 @@ import {
 import { bulkImportMedicines, BulkImportDuplicateMode } from '../../services/medicineService';
 import { Medicine } from '../../types/medicine';
 import { ALLOWED_GST_RATES, DEFAULT_GST_RATE, normalizeGstRate } from '../../utils/gstUtils';
+import {
+  ParsedMedicineRow,
+  validateParsedRow,
+  parseStockImportFile,
+  buildSampleWorkbookBlob,
+} from '../../utils/stockFileParser';
 import CustomDatePicker from '../ui/CustomDatePicker';
 import PaginationBar from '../ui/PaginationBar';
 
-function validateParsedRow(row: Omit<ParsedMedicineRow, 'isValid' | 'validationError'>): ParsedMedicineRow {
-  const cleanName = (row.name || '').trim();
-  const qty = Number.isFinite(row.quantity) ? row.quantity : 0;
-  let isValid = true;
-  let validationError = '';
-
-  if (!cleanName || cleanName.length < 2) {
-    isValid = false;
-    validationError = 'Medicine Name is missing';
-  } else if (qty < 0) {
-    isValid = false;
-    validationError = 'Quantity cannot be negative';
-  }
-
-  return {
-    ...row,
-    quantity: qty >= 0 ? qty : 0,
-    isValid,
-    validationError,
-  };
-}
-
-export interface ParsedMedicineRow {
-  name: string;
-  genericName?: string;
-  category?: string;
-  batchNumber?: string;
-  expiryDate?: string;
-  quantity: number;
-  purchasePrice?: number;
-  mrp?: number;
-  sellingPrice?: number;
-  gstRate?: number;
-  hsnCode?: string;
-  barcode?: string;
-  isValid: boolean;
-  validationError?: string;
-}
+export type { ParsedMedicineRow };
 
 const normalizeMedExact = (val: string) =>
   String(val || '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -89,93 +58,14 @@ export default function DistributorCsvImport({ existingMedicines = [], onSuccess
   const [csvPage, setCsvPage] = useState(1);
   const CSV_PAGE_SIZE = 50;
   const [importing, setImporting] = useState(false);
+  const [parsingFile, setParsingFile] = useState(false);
+  const [isDragging, setIsDragging] = useState(false);
   const [importResult, setImportResult] = useState<{ importedCount: number; totalStockAdded: number; skippedCount?: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Month mapping helper for dates like Nov-26, Aug-27
-  const monthMap: Record<string, string> = {
-    jan: '01', feb: '02', mar: '03', apr: '04', may: '05', jun: '06',
-    jul: '07', aug: '08', sep: '09', oct: '10', nov: '11', dec: '12'
-  };
-
-  // Robust date parser supporting Marg, Busy, and Indian pharmacy formats
-  const normalizeExpiryDate = (raw: string): string => {
-    if (!raw) return '';
-    const clean = raw.trim().replace(/^["']|["']$/g, '');
-    if (!clean) return '';
-
-    // Standard YYYY-MM-DD
-    if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean;
-
-    // DD/MM/YYYY or DD-MM-YYYY
-    const dmyMatch = clean.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
-    if (dmyMatch) {
-      const day = dmyMatch[1].padStart(2, '0');
-      const month = dmyMatch[2].padStart(2, '0');
-      let year = dmyMatch[3];
-      if (year.length === 2) year = `20${year}`;
-      return `${year}-${month}-${day}`;
-    }
-
-    // MM/YY or MM-YY (Very common in Marg ERP, e.g. 11/26 or 11-26)
-    const myMatch = clean.match(/^(\d{1,2})[/-](\d{2,4})$/);
-    if (myMatch) {
-      const month = myMatch[1].padStart(2, '0');
-      let year = myMatch[2];
-      if (year.length === 2) year = `20${year}`;
-      return `${year}-${month}-28`;
-    }
-
-    // Mon-YY or Mon/YY or Mon-YYYY (e.g. Nov-26, Nov/2026, Dec-27)
-    const monYearMatch = clean.match(/^([a-zA-Z]{3})[/-](\d{2,4})$/);
-    if (monYearMatch) {
-      const monStr = monYearMatch[1].toLowerCase();
-      const month = monthMap[monStr] || '12';
-      let year = monYearMatch[2];
-      if (year.length === 2) year = `20${year}`;
-      return `${year}-${month}-28`;
-    }
-
-    // 4-digit numeric format like 1126 (MMYY)
-    if (/^\d{4}$/.test(clean)) {
-      const month = clean.slice(0, 2);
-      const year = `20${clean.slice(2, 4)}`;
-      return `${year}-${month}-28`;
-    }
-
-    return '';
-  };
-
-  // Download Sample CSV according to selected profile
   const handleDownloadSample = () => {
-    let csvHeader = '';
-    let sampleRows = '';
-    let filename = '';
-
-    if (selectedSoftware === 'MARG') {
-      csvHeader = 'ITEM_NAME,BATCH_NO,EXP_DATE,MRP,PRATE,SRATE,CLOSING_QTY,COMP_NAME,HSN_CODE,BARCODE\n';
-      sampleRows = [
-        'Dolo 650mg Tablet,DL9841,11/27,33.60,24.50,30.00,100,Micro Labs,300490,890103600123',
-        'Augmentin 625 Duo,AG6251,08/26,195.00,140.00,180.00,45,GSK Pharma,300490,890103600654',
-        'Pantocid 40mg Tablet,PN4021,12/27,110.00,82.00,105.00,80,Sun Pharma,300490,890103600456',
-        'Azithral 500mg Tablet,AZ7710,11/26,132.00,95.00,125.00,35,Alembic,300490,890103600789',
-        'Montair LC Kid Tab,MN3310,03/27,145.00,102.00,130.00,60,Cipla Ltd,300490,890103600890'
-      ].join('\n');
-      filename = 'Marg_ERP_Medicine_Stock_Sample.csv';
-    } else {
-      csvHeader = 'Medicine Name,Generic Name,Category,Batch Number,Expiry Date,Quantity,Purchase Rate,MRP,Selling Price,GST %,HSN Code,Barcode\n';
-      sampleRows = [
-        'Dolo 650mg Tablet,Paracetamol,Analgesic,DL9841,2027-09-30,100,24.50,33.60,30.00,12,300490,890103600123',
-        'Pan 40mg Tablet,Pantoprazole,Antacid,PN4021,2027-12-31,60,82.00,110.00,105.00,12,300490,890103600456',
-        'Azithral 500mg Tablet,Azithromycin,Antibiotic,AZ7710,2026-11-30,40,95.00,132.00,125.00,12,300490,890103600789',
-        'Cetzine 10mg Tablet,Cetirizine,Antihistamine,CZ1082,2028-03-31,150,18.00,24.00,22.00,12,300490,890103600321',
-        'Augmentin 625 Duo,Amoxycillin and Clavulanate,Antibiotic,AG6251,2026-08-31,30,140.00,195.00,180.00,12,300490,890103600654'
-      ].join('\n');
-      filename = 'DavaSetu_Universal_Stock_Import_Template.csv';
-    }
-
-    const blob = new Blob([csvHeader + sampleRows], { type: 'text/csv;charset=utf-8;' });
+    const { blob, filename } = buildSampleWorkbookBlob(selectedSoftware);
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -183,170 +73,42 @@ export default function DistributorCsvImport({ existingMedicines = [], onSuccess
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  // Robust CSV / TSV parser with Marg & Busy intelligence
-  const parseCSVText = (text: string): ParsedMedicineRow[] => {
-    const lines = text.split(/\r\n|\n/).filter(line => line.trim().length > 0);
-    if (lines.length < 2) {
-      throw new Error('The uploaded file is empty or does not contain data rows.');
+  const processSelectedFile = async (selectedFile: File) => {
+    setFile(selectedFile);
+    setError(null);
+    setImportResult(null);
+    setParsingFile(true);
+
+    try {
+      const parsed = await parseStockImportFile(selectedFile);
+      setParsedRows(parsed);
+      setCsvPage(1);
+    } catch (err: any) {
+      setError(err?.message || 'Failed to parse uploaded inventory file.');
+      setParsedRows([]);
+    } finally {
+      setParsingFile(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
     }
-
-    // Determine delimiter (comma or tab)
-    const firstLine = lines[0];
-    const delimiter = firstLine.includes('\t') && !firstLine.includes(',') ? '\t' : ',';
-
-    // Parse header row
-    const headers = firstLine
-      .split(delimiter)
-      .map(h => h.trim().replace(/^["']|["']$/g, '').toLowerCase().replace(/[\s_.-]+/g, '_'));
-
-    const findIndex = (keywords: string[]) => {
-      return headers.findIndex(h => keywords.some(k => h.includes(k) || h === k));
-    };
-
-    // Smart Column Matchers (Handles Marg ERP, Busy, Vyapar, and generic formats)
-    const idxName = findIndex([
-      'item_name', 'itemname', 'item', 'product_name', 'product', 'particulars',
-      'medicine_name', 'medicine', 'desc', 'description', 'name'
-    ]);
-
-    const idxGeneric = findIndex([
-      'generic', 'generic_name', 'composition', 'salt', 'salt_name', 'content', 'formula'
-    ]);
-
-    const idxCategory = findIndex([
-      'comp_name', 'company', 'mfg', 'manufacturer', 'category', 'type', 'brand', 'group'
-    ]);
-
-    const idxBatch = findIndex([
-      'batch_no', 'batchno', 'batch_number', 'batch', 'lot', 'lot_no'
-    ]);
-
-    const idxExpiry = findIndex([
-      'exp_date', 'expdate', 'expiry_date', 'expiry', 'exp', 'exp_dt', 'val_date'
-    ]);
-
-    const idxQty = findIndex([
-      'closing_qty', 'closing_stock', 'closing', 'quantity', 'qty', 'units',
-      'stock', 'balance', 'bal_qty', 'current_stock', 'on_hand'
-    ]);
-
-    const idxPurchase = findIndex([
-      'prate', 'p_rate', 'purchase_rate', 'purchase_price', 'cost_price', 'cost',
-      'rate', 'pts', 'p_cost', 'pur_rate'
-    ]);
-
-    const idxMrp = findIndex([
-      'mrp', 'max_retail', 'm_r_p', 'mrp_rate'
-    ]);
-
-    const idxSelling = findIndex([
-      'srate', 's_rate', 'selling_price', 'sale_price', 'retail_price', 'ptr',
-      'sale_rate', 's_price', 'net_rate'
-    ]);
-
-    const idxGst = findIndex(['gst', 'gst_rate', 'tax', 'vat', 'tax_rate']);
-    const idxHsn = findIndex(['hsn_code', 'hsncode', 'hsn', 'sac']);
-    const idxBarcode = findIndex(['barcode', 'ean', 'upc', 'code']);
-
-    if (idxName === -1) {
-      throw new Error('Could not identify a "Medicine / Item Name" column in this file. Please check column headers or use our sample template.');
-    }
-
-    const rows: ParsedMedicineRow[] = [];
-
-    for (let i = 1; i < lines.length; i++) {
-      const line = lines[i].trim();
-      if (!line) continue;
-
-      // Handle quotes with commas inside
-      const values: string[] = [];
-      let inQuotes = false;
-      let curr = '';
-
-      for (let ch = 0; ch < line.length; ch++) {
-        const c = line[ch];
-        if (c === '"') {
-          inQuotes = !inQuotes;
-        } else if (c === delimiter && !inQuotes) {
-          values.push(curr.trim().replace(/^["']|["']$/g, ''));
-          curr = '';
-        } else {
-          curr += c;
-        }
-      }
-      values.push(curr.trim().replace(/^["']|["']$/g, ''));
-
-      const name = values[idxName]?.trim() || '';
-      
-      // Clean numeric values (remove currency symbols, commas)
-      const cleanNum = (val: string | undefined): number => {
-        if (!val) return 0;
-        const cleaned = val.replace(/[^0-9.-]/g, '');
-        const parsed = parseFloat(cleaned);
-        return isNaN(parsed) ? 0 : parsed;
-      };
-
-      const qty = idxQty !== -1 ? Math.floor(cleanNum(values[idxQty])) : 10;
-      const purchasePrice = idxPurchase !== -1 ? cleanNum(values[idxPurchase]) : 0;
-      const mrp = idxMrp !== -1 ? cleanNum(values[idxMrp]) : 0;
-      const parsedSelling = idxSelling !== -1 ? cleanNum(values[idxSelling]) : 0;
-      const sellingPrice = parsedSelling > 0 ? parsedSelling : (mrp > 0 ? mrp : purchasePrice * 1.25);
-      const gstRate = idxGst !== -1 ? normalizeGstRate(cleanNum(values[idxGst])) : DEFAULT_GST_RATE;
-
-      // Format Expiry Date
-      const rawExp = idxExpiry !== -1 ? values[idxExpiry] : '';
-      const expDate = normalizeExpiryDate(rawExp);
-
-      rows.push(
-        validateParsedRow({
-          name,
-          genericName: idxGeneric !== -1 ? values[idxGeneric]?.trim() : '',
-          category: idxCategory !== -1 ? values[idxCategory]?.trim() || 'General Pharma' : 'General Pharma',
-          batchNumber: (idxBatch !== -1 && values[idxBatch]?.trim()) ? values[idxBatch]?.trim() : `BAT-${Date.now().toString().slice(-4)}-${rows.length + 1}`,
-          expiryDate: expDate || undefined,
-          quantity: qty >= 0 ? qty : 0,
-          purchasePrice: purchasePrice,
-          mrp: mrp > 0 ? mrp : sellingPrice,
-          sellingPrice: sellingPrice,
-          gstRate: gstRate,
-          hsnCode: idxHsn !== -1 ? values[idxHsn]?.trim() || '3004' : '3004',
-          barcode: idxBarcode !== -1 ? values[idxBarcode]?.trim() : undefined,
-        })
-      );
-    }
-
-    return rows;
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const selectedFile = e.target.files?.[0];
     if (!selectedFile) return;
+    void processSelectedFile(selectedFile);
+  };
 
-    setFile(selectedFile);
-    setError(null);
-    setImportResult(null);
-
-    const reader = new FileReader();
-    reader.onload = (event) => {
-      try {
-        const content = event.target?.result as string;
-        const parsed = parseCSVText(content);
-        if (parsed.length === 0) {
-          throw new Error('No medicine rows found in this file.');
-        }
-        setParsedRows(parsed);
-        setCsvPage(1);
-      } catch (err: any) {
-        setError(err.message || 'Failed to parse inventory file');
-        setParsedRows([]);
-      }
-    };
-    reader.onerror = () => {
-      setError('Failed to read the file.');
-    };
-    reader.readAsText(selectedFile);
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragging(false);
+    const dropped = e.dataTransfer?.files?.[0];
+    if (dropped) {
+      void processSelectedFile(dropped);
+    }
   };
 
   const handleRemoveRow = (index: number) => {
@@ -664,38 +426,55 @@ export default function DistributorCsvImport({ existingMedicines = [], onSuccess
 
       {/* 5. UPLOAD ZONE OR PREVIEW TABLE */}
       {parsedRows.length === 0 ? (
-        <div 
-          onClick={() => fileInputRef.current?.click()}
-          className="border-2 border-dashed border-slate-300 hover:border-emerald-500 bg-white hover:bg-emerald-50/20 rounded-3xl p-12 flex flex-col items-center justify-center cursor-pointer transition-all group shadow-xs"
+        <div
+          onClick={() => !parsingFile && fileInputRef.current?.click()}
+          onDragOver={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            if (!isDragging) setIsDragging(true);
+          }}
+          onDragLeave={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setIsDragging(false);
+          }}
+          onDrop={handleDrop}
+          className={`border-2 border-dashed rounded-3xl p-12 flex flex-col items-center justify-center cursor-pointer transition-all group shadow-xs ${
+            isDragging
+              ? 'border-emerald-600 bg-emerald-50/60 scale-[1.01]'
+              : 'border-slate-300 hover:border-emerald-500 bg-white hover:bg-emerald-50/20'
+          }`}
         >
           <input
             ref={fileInputRef}
             type="file"
-            accept=".csv,text/csv,text/plain,.tsv"
+            accept=".csv,.xlsx,.xls,.xlsm,.xlsb,.ods,.tsv,.txt,.json,text/csv,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/json"
             onChange={handleFileChange}
             className="hidden"
           />
 
           <div className="w-16 h-16 rounded-3xl bg-emerald-100 text-emerald-700 flex items-center justify-center mb-4 group-hover:scale-110 transition-transform shadow-inner">
-            <Upload className="w-8 h-8" />
+            {parsingFile ? <Loader2 className="w-8 h-8 animate-spin" /> : <Upload className="w-8 h-8" />}
           </div>
 
           <h4 className="text-lg font-black text-slate-800 mb-1">
-            Click to Upload {selectedSoftware === 'MARG' ? 'Marg ERP Export' : selectedSoftware === 'BUSY' ? 'Busy Stock Export' : 'Excel/CSV Stock File'}
+            {parsingFile
+              ? 'Reading Spreadsheet...'
+              : `Click or Drag to Upload ${selectedSoftware === 'MARG' ? 'Marg ERP Export' : selectedSoftware === 'BUSY' ? 'Busy Stock Export' : 'Excel / CSV Stock File'}`}
           </h4>
           <p className="text-xs text-slate-500 max-w-md text-center leading-relaxed">
-            Drag & drop or browse your CSV file containing medicine names, quantities, batch numbers, expiry dates, and purchase rates.
+            Directly upload <strong>.xlsx, .xls, .ods</strong> Excel workbooks or <strong>.csv, .tsv, .txt, .json</strong> files containing medicines, batches, expiry dates, and stock.
           </p>
 
           <div className="mt-5 flex flex-wrap items-center justify-center gap-2 text-[11px] font-bold text-slate-600">
             <span className="px-3 py-1 rounded-full bg-slate-100 border border-slate-200">
-              ✓ Marg ERP Column Matching
+              ✓ Excel (.xlsx / .xls / .ods)
             </span>
             <span className="px-3 py-1 rounded-full bg-slate-100 border border-slate-200">
-              ✓ Auto Expiry Format Correction
+              ✓ CSV / TSV / TXT / JSON
             </span>
             <span className="px-3 py-1 rounded-full bg-slate-100 border border-slate-200">
-              ✓ 100% Data Integrity
+              ✓ Auto Title-Row &amp; Expiry Detect
             </span>
           </div>
         </div>

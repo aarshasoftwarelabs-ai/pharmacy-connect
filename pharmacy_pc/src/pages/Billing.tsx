@@ -1,28 +1,16 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo, useDeferredValue } from 'react';
 import { useOutletContext, useNavigate } from 'react-router-dom';
-import { Printer, MessageCircle, Receipt, User, CalendarDays, IndianRupee, RefreshCw, Loader2, AlertCircle, X, Smartphone, Sparkles, CheckCircle2, Lock } from 'lucide-react';
+import { Printer, MessageCircle, Receipt, User, Search, RefreshCw, Loader2, AlertCircle, X, Smartphone, Sparkles, CheckCircle2, Lock } from 'lucide-react';
 import { DashboardOutletContext } from '../services/pharmacyService';
-import { motion, Variants } from 'framer-motion';
+import { motion } from 'framer-motion';
 import { BillingService } from '../services/billingService';
 import { Bill } from '../types/billing';
 import { getPharmacyId } from '../config/development';
 import OfflineBillForm from '../components/billing/OfflineBillForm';
+import PaginationBar from '../components/ui/PaginationBar';
 import { printBill } from '../utils/printUtils';
 import { sendWhatsAppBill } from '../utils/whatsappUtils';
 import { AudioAlert } from '../utils/audioAlertService';
-
-const containerVariants: Variants = {
-  hidden: { opacity: 0 },
-  show: {
-    opacity: 1,
-    transition: { staggerChildren: 0.05 }
-  }
-};
-
-const itemVariants: Variants = {
-  hidden: { opacity: 0, y: 20 },
-  show: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 300, damping: 24 } }
-};
 
 export default function Billing() {
   const outletCtx = useOutletContext<DashboardOutletContext | undefined>();
@@ -41,8 +29,36 @@ export default function Billing() {
   const [returnReason, setReturnReason] = useState('Customer Return');
   const [returningBill, setReturningBill] = useState(false);
   const [returnError, setReturnError] = useState<string | null>(null);
-  const [visibleBillsCount, setVisibleBillsCount] = useState<number>(30);
+  const [billSearchQuery, setBillSearchQuery] = useState('');
+  const deferredBillSearch = useDeferredValue(billSearchQuery);
+  const [billStatusFilter, setBillStatusFilter] = useState<'ALL' | 'PAID' | 'UNPAID' | 'CANCELLED'>('ALL');
+  const [billPage, setBillPage] = useState(1);
+  const BILLS_PAGE_SIZE = 20;
   const previousBillIdsRef = useRef<Set<string | number>>(new Set());
+
+  const filteredBills = useMemo(() => {
+    const q = deferredBillSearch.toLowerCase().trim();
+    return bills.filter(bill => {
+      const matchSearch =
+        !q ||
+        bill.billNumber?.toLowerCase().includes(q) ||
+        bill.customerName?.toLowerCase().includes(q) ||
+        bill.customerPhone?.toLowerCase().includes(q) ||
+        bill.doctorName?.toLowerCase().includes(q);
+      const status = (bill.paymentStatus || 'PAID').toUpperCase();
+      const matchStatus = billStatusFilter === 'ALL' || status === billStatusFilter;
+      return matchSearch && matchStatus;
+    });
+  }, [bills, deferredBillSearch, billStatusFilter]);
+
+  useEffect(() => {
+    setBillPage(1);
+  }, [deferredBillSearch, billStatusFilter]);
+
+  const paginatedBills = useMemo(() => {
+    const start = (billPage - 1) * BILLS_PAGE_SIZE;
+    return filteredBills.slice(start, start + BILLS_PAGE_SIZE);
+  }, [filteredBills, billPage]);
 
   const fetchBillingData = async (isBackground = false) => {
     try {
@@ -224,196 +240,253 @@ export default function Billing() {
           <p className="text-slate-500 font-medium">Loading billing data...</p>
         </div>
       ) : (
-        <motion.div 
-          variants={containerVariants}
-          initial="hidden"
-          animate="show"
-          className="grid grid-cols-1 xl:grid-cols-12 gap-6"
-        >
-          
-          {/* Left Column: Direct POS Billing Form */}
-          <div className="xl:col-span-8 h-full">
-            <motion.div variants={itemVariants} className="h-full">
-              {isLicenseExpired ? (
-                <div className="bg-white rounded-[2rem] p-8 shadow-sm border border-red-200 flex flex-col items-center justify-center text-center min-h-[420px]">
-                  <div className="w-16 h-16 rounded-2xl bg-red-50 border border-red-200 flex items-center justify-center mb-4">
-                    <Lock className="w-8 h-8 text-red-600" />
-                  </div>
-                  <h3 className="text-xl font-extrabold text-slate-900 mb-2">
-                    New POS Billing Locked (Read-Only Mode)
-                  </h3>
-                  <p className="text-sm text-slate-600 max-w-md mb-6 leading-relaxed">
-                    Your license has expired. You can still view past bills, print receipts, settle pending Udhar, and process returns on the right. Renew your subscription to create new POS bills.
-                  </p>
-                  <button
-                    onClick={() => navigate('/settings')}
-                    className="px-6 py-3 bg-pharmacy-600 hover:bg-pharmacy-700 text-white rounded-xl text-sm font-bold shadow-md flex items-center gap-2 transition-colors"
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    Renew Subscription in Settings
-                  </button>
+        <div className="space-y-6">
+          {/* TOP: Full-Width Modern Compact POS Counter */}
+          <div className="w-full">
+            {isLicenseExpired ? (
+              <div className="bg-white rounded-3xl p-8 shadow-sm border border-red-200 flex flex-col items-center justify-center text-center min-h-[300px]">
+                <div className="w-16 h-16 rounded-2xl bg-red-50 border border-red-200 flex items-center justify-center mb-4">
+                  <Lock className="w-8 h-8 text-red-600" />
                 </div>
-              ) : (
-                <OfflineBillForm onSuccess={handleBillCreated} />
-              )}
-            </motion.div>
+                <h3 className="text-xl font-extrabold text-slate-900 mb-2">
+                  New POS Billing Locked (Read-Only Mode)
+                </h3>
+                <p className="text-sm text-slate-600 max-w-md mb-6 leading-relaxed">
+                  Your license has expired. You can still view past bills, print receipts, settle pending Udhar, and process returns below. Renew your subscription to create new POS bills.
+                </p>
+                <button
+                  onClick={() => navigate('/settings')}
+                  className="px-6 py-3 bg-pharmacy-600 hover:bg-pharmacy-700 text-white rounded-xl text-sm font-bold shadow-md flex items-center gap-2 transition-colors"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  Renew Subscription in Settings
+                </button>
+              </div>
+            ) : (
+              <OfflineBillForm onSuccess={handleBillCreated} />
+            )}
           </div>
 
-          {/* Right Column: Recent Finalized Bills */}
-          <motion.div variants={itemVariants} className="xl:col-span-4 bg-white rounded-[2rem] p-6 shadow-sm border border-slate-200 flex flex-col h-full min-h-[500px] relative overflow-hidden group hover:shadow-md transition-shadow">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-50 rounded-bl-full -mr-10 -mt-10 transition-transform group-hover:scale-110 pointer-events-none"></div>
-            <div className="flex justify-between items-center mb-4 relative z-10">
-              <div>
-                <h2 className="text-xl font-bold text-slate-800 flex items-center">
-                  <Receipt className="w-6 h-6 mr-3 text-emerald-500" />
-                  Recent Bills
-                </h2>
-                <div className="flex items-center gap-1.5 mt-1 text-[11px] text-emerald-600 font-bold">
-                  <span className="relative flex h-2 w-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
-                  </span>
-                  <span>Live Mobile Sync Active</span>
+          {/* BOTTOM: Full-Width All Customer Bills Table */}
+          <div className="w-full bg-white rounded-3xl shadow-sm border border-slate-200 overflow-hidden">
+            <div className="p-5 border-b border-slate-100 bg-slate-50/60 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
+                  <Receipt className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-lg font-extrabold text-slate-900">All Customer Bills</h2>
+                    <span className="bg-emerald-100 text-emerald-800 px-2.5 py-0.5 rounded-full text-xs font-extrabold">
+                      {filteredBills.length} {filteredBills.length === 1 ? 'Bill' : 'Bills'}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-700 font-bold bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+                      <span className="relative flex h-2 w-2">
+                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+                        <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
+                      </span>
+                      Live Mobile Sync Active
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Search, reprint thermal/A4 receipts, collect pending Udhar, or process customer returns.
+                  </p>
                 </div>
               </div>
-              <span className="bg-emerald-100 text-emerald-700 py-1.5 px-3 rounded-xl text-xs font-bold uppercase tracking-wider">
-                {bills.length} Bills
-              </span>
+
+              <div className="flex flex-wrap items-center gap-2.5">
+                <div className="relative flex-1 sm:w-64">
+                  <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <input
+                    type="text"
+                    value={billSearchQuery}
+                    onChange={(e) => setBillSearchQuery(e.target.value)}
+                    placeholder="Search bill no, customer, phone..."
+                    className="w-full pl-9 pr-3 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                <div className="inline-flex bg-slate-100 p-1 rounded-xl border border-slate-200 text-[11px] font-bold">
+                  {(['ALL', 'PAID', 'UNPAID', 'CANCELLED'] as const).map(st => (
+                    <button
+                      key={st}
+                      type="button"
+                      onClick={() => setBillStatusFilter(st)}
+                      className={`px-2.5 py-1.5 rounded-lg transition ${
+                        billStatusFilter === st
+                          ? 'bg-white text-emerald-700 shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {st === 'ALL' ? 'All' : st === 'UNPAID' ? 'Udhar' : st === 'CANCELLED' ? 'Returned' : 'Paid'}
+                    </button>
+                  ))}
+                </div>
+              </div>
             </div>
 
             {newBillAlert && (
-              <motion.div
-                initial={{ opacity: 0, scale: 0.95 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{ opacity: 0, scale: 0.95 }}
-                className="mb-4 p-3 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-2xl font-bold text-xs flex items-center shadow-lg border border-emerald-400"
-              >
-                <Smartphone className="w-4 h-4 mr-2 shrink-0 animate-bounce" />
+              <div className="mx-5 mt-4 p-3 bg-gradient-to-r from-emerald-600 to-teal-600 text-white rounded-2xl font-bold text-xs flex items-center shadow-sm">
+                <Smartphone className="w-4 h-4 mr-2 shrink-0" />
                 <span className="flex-1">{newBillAlert}</span>
                 <CheckCircle2 className="w-4 h-4 ml-1 text-emerald-200" />
-              </motion.div>
+              </div>
             )}
-            
-            <div className="flex-1 overflow-auto pr-2 custom-scrollbar relative z-10">
-              {bills.length === 0 ? (
-                <div className="h-full flex flex-col items-center justify-center py-16">
-                  <div className="w-20 h-20 bg-slate-50 rounded-[2rem] border-2 border-dashed border-slate-200 flex items-center justify-center mb-4">
-                    <Receipt className="w-8 h-8 text-slate-300" />
-                  </div>
-                  <p className="text-slate-500 font-medium">No bills created yet.</p>
+
+            {filteredBills.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-14 px-4">
+                <div className="w-16 h-16 bg-slate-50 rounded-2xl border-2 border-dashed border-slate-200 flex items-center justify-center mb-3">
+                  <Receipt className="w-7 h-7 text-slate-300" />
                 </div>
-              ) : (
-                <div className="space-y-4">
-                  {bills.slice(0, visibleBillsCount).map(bill => {
-                    const isRecent = (Date.now() - new Date(bill.createdAt).getTime()) < 180000;
-                    return (
-                      <div key={bill.id} className={`bg-slate-50/50 border ${isRecent ? 'border-emerald-400 bg-emerald-50/40 shadow-sm' : 'border-slate-100'} rounded-2xl p-5 hover:border-emerald-200 hover:bg-emerald-50/30 hover:shadow-md transition-colors flex flex-col gap-4`}>
-                        <div className="flex justify-between items-start">
-                          <div>
-                            <div className="flex items-center gap-2 mb-1.5">
-                              <h3 className="font-extrabold text-slate-800 text-base">{bill.billNumber}</h3>
-                              {isRecent ? (
-                                <span className="px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase tracking-widest bg-emerald-600 text-white flex items-center gap-1 shadow-sm">
-                                  <Sparkles className="w-3 h-3" /> Just Synced
+                <p className="text-slate-600 font-bold text-sm">
+                  {bills.length === 0 ? 'No bills created yet.' : 'No matching bills found.'}
+                </p>
+                <p className="text-xs text-slate-400 mt-1">
+                  {bills.length === 0 ? 'Create your first invoice using the POS counter above.' : 'Try clearing the search or status filter.'}
+                </p>
+              </div>
+            ) : (
+              <>
+                <div className="overflow-x-auto">
+                  <table className="min-w-full divide-y divide-slate-200 text-xs">
+                    <thead className="bg-slate-50 text-[11px] font-black text-slate-500 uppercase tracking-wider">
+                      <tr>
+                        <th className="px-5 py-3.5 text-left">Bill No.</th>
+                        <th className="px-5 py-3.5 text-left">Date &amp; Time</th>
+                        <th className="px-5 py-3.5 text-left">Customer</th>
+                        <th className="px-5 py-3.5 text-left">Payment &amp; Status</th>
+                        <th className="px-5 py-3.5 text-center">Items</th>
+                        <th className="px-5 py-3.5 text-right">Total (₹)</th>
+                        <th className="px-5 py-3.5 text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 bg-white">
+                      {paginatedBills.map(bill => {
+                        const isRecent = (Date.now() - new Date(bill.createdAt).getTime()) < 180000;
+                        return (
+                          <tr key={bill.id} className={isRecent ? 'bg-emerald-50/40 hover:bg-emerald-50/70 transition-colors' : 'hover:bg-slate-50/80 transition-colors'}>
+                            <td className="px-5 py-3.5 whitespace-nowrap">
+                              <div className="flex items-center gap-2">
+                                <span className="font-extrabold text-slate-900 text-sm">{bill.billNumber}</span>
+                                {isRecent ? (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-600 text-white inline-flex items-center gap-1">
+                                    <Sparkles className="w-2.5 h-2.5" /> Just Synced
+                                  </span>
+                                ) : (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                    POS
+                                  </span>
+                                )}
+                              </div>
+                            </td>
+
+                            <td className="px-5 py-3.5 whitespace-nowrap text-slate-600 font-medium">
+                              <div>{new Date(bill.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</div>
+                              <div className="text-[11px] text-slate-400">
+                                {new Date(bill.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                              </div>
+                            </td>
+
+                            <td className="px-5 py-3.5">
+                              <div className="font-bold text-slate-800 flex items-center gap-1.5">
+                                <User className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                                <span>{bill.customerName}</span>
+                              </div>
+                              <div className="text-[11px] text-slate-500 mt-0.5">
+                                {bill.customerPhone ? bill.customerPhone : 'No phone'}
+                                {bill.doctorName ? ` • ${bill.doctorName}` : ''}
+                              </div>
+                            </td>
+
+                            <td className="px-5 py-3.5 whitespace-nowrap">
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                                    bill.paymentStatus === 'CANCELLED'
+                                      ? 'bg-red-100 text-red-700'
+                                      : bill.paymentStatus === 'UNPAID'
+                                      ? 'bg-amber-100 text-amber-800'
+                                      : 'bg-emerald-100 text-emerald-800'
+                                  }`}
+                                >
+                                  {bill.paymentStatus || 'PAID'}
                                 </span>
-                              ) : (
-                                <span className="px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase tracking-widest bg-emerald-100 text-emerald-700">
-                                  POS
+                                <span className="text-[11px] font-semibold text-slate-500">
+                                  {bill.paymentMode === 'CREDIT' ? 'UDHAR' : (bill.paymentMode || 'CASH')}
                                 </span>
-                              )}
-                              <span
-                                className={`px-2 py-0.5 rounded-lg text-[10px] font-bold uppercase tracking-wider ${
-                                  bill.paymentStatus === 'CANCELLED'
-                                    ? 'bg-red-100 text-red-700'
-                                    : bill.paymentStatus === 'UNPAID'
-                                    ? 'bg-amber-100 text-amber-700'
-                                    : 'bg-slate-100 text-slate-600'
-                                }`}
-                              >
-                                {bill.paymentStatus || 'PAID'}
+                              </div>
+                            </td>
+
+                            <td className="px-5 py-3.5 text-center whitespace-nowrap">
+                              <span className="font-bold text-slate-600 bg-slate-100 px-2.5 py-1 rounded-lg border border-slate-200">
+                                {bill.items?.length || 0} {bill.items?.length === 1 ? 'Item' : 'Items'}
                               </span>
-                            </div>
-                          <div className="flex items-center text-sm font-semibold text-slate-600 mb-1">
-                            <User className="w-3.5 h-3.5 mr-1.5 text-slate-400" />
-                            {bill.customerName}
-                          </div>
-                          <div className="flex items-center text-xs font-medium text-slate-400">
-                            <CalendarDays className="w-3.5 h-3.5 mr-1.5" />
-                            {new Date(bill.createdAt).toLocaleDateString()} at {new Date(bill.createdAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
-                          </div>
-                        </div>
-                        <div className="text-right">
-                          <div className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-1">Total</div>
-                          <div className="text-lg font-bold text-slate-800 flex items-center justify-end">
-                            <IndianRupee className="w-4 h-4 mr-0.5 text-slate-500" />
-                            {Number(bill.total).toFixed(2)}
-                          </div>
-                        </div>
-                      </div>
-                      
-                      <div className="pt-3 border-t border-slate-100/80 flex justify-between items-center">
-                        <div className="text-xs font-bold text-slate-400 bg-white px-2 py-1 rounded-md border border-slate-100">
-                          {bill.items?.length || 0} {bill.items?.length === 1 ? 'Item' : 'Items'}
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          {bill.paymentStatus === 'UNPAID' && (
-                            <button
-                              onClick={() => handleMarkPaid(bill)}
-                              className="px-2.5 py-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-200 transition-colors shadow-sm"
-                              title="Settle Udhar / Mark Paid"
-                            >
-                              Mark Paid
-                            </button>
-                          )}
-                          {bill.paymentStatus !== 'CANCELLED' && (
-                            <button
-                              onClick={() => handleCancelReturnBill(bill)}
-                              className="px-2.5 py-1.5 text-[11px] font-bold text-red-600 bg-red-50 hover:bg-red-100 rounded-lg border border-red-200 transition-colors shadow-sm"
-                              title="Cancel / Return Bill & Restore Stock"
-                            >
-                              Return
-                            </button>
-                          )}
-                          <button 
-                            onClick={() => handlePrint(bill, 'THERMAL')}
-                            className="p-2 text-slate-400 hover:text-emerald-600 bg-white hover:bg-emerald-50 rounded-lg border border-slate-100 hover:border-emerald-200 transition-colors shadow-sm"
-                            title="Print POS Receipt"
-                          >
-                            <Receipt className="w-4 h-4" />
-                          </button>
-                          <button 
-                            onClick={() => handlePrint(bill, 'A4')}
-                            className="p-2 text-slate-400 hover:text-indigo-600 bg-white hover:bg-indigo-50 rounded-lg border border-slate-100 hover:border-indigo-200 transition-colors shadow-sm"
-                            title="Print A4 Invoice"
-                          >
-                            <Printer className="w-4 h-4" />
-                          </button>
-                          <button 
-                            onClick={() => handleWhatsAppBill(bill)}
-                            className="p-2 text-slate-400 hover:text-emerald-600 bg-white hover:bg-emerald-50 rounded-lg border border-slate-100 hover:border-emerald-200 transition-colors shadow-sm"
-                            title="Send via WhatsApp"
-                          >
-                            <MessageCircle className="w-4 h-4" />
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                    );
-                  })}
-                  {bills.length > visibleBillsCount && (
-                    <button
-                      type="button"
-                      onClick={() => setVisibleBillsCount(prev => prev + 30)}
-                      className="w-full py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 transition-colors"
-                    >
-                      Show More Bills ({bills.length - visibleBillsCount} more)
-                    </button>
-                  )}
+                            </td>
+
+                            <td className="px-5 py-3.5 text-right whitespace-nowrap font-black text-slate-900 text-sm">
+                              ₹{Number(bill.total).toFixed(2)}
+                            </td>
+
+                            <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1.5">
+                                {bill.paymentStatus === 'UNPAID' && (
+                                  <button
+                                    onClick={() => handleMarkPaid(bill)}
+                                    className="px-2.5 py-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-200 transition-colors"
+                                    title="Settle Udhar / Mark Paid"
+                                  >
+                                    Mark Paid
+                                  </button>
+                                )}
+                                {bill.paymentStatus !== 'CANCELLED' && (
+                                  <button
+                                    onClick={() => handleCancelReturnBill(bill)}
+                                    className="px-2.5 py-1.5 text-[11px] font-bold text-red-600 bg-red-50 hover:bg-red-100 rounded-lg border border-red-200 transition-colors"
+                                    title="Cancel / Return Bill & Restore Stock"
+                                  >
+                                    Return
+                                  </button>
+                                )}
+                                <button
+                                  onClick={() => handlePrint(bill, 'THERMAL')}
+                                  className="p-1.5 text-slate-500 hover:text-emerald-600 bg-slate-50 hover:bg-emerald-50 rounded-lg border border-slate-200 transition-colors"
+                                  title="Print POS Receipt"
+                                >
+                                  <Receipt className="w-4 h-4" />
+                                </button>
+                                <button
+                                  onClick={() => handlePrint(bill, 'A4')}
+                                  className="p-1.5 text-slate-500 hover:text-indigo-600 bg-slate-50 hover:bg-indigo-50 rounded-lg border border-slate-200 transition-colors"
+                                  title="Print A4 Invoice"
+                                >
+                                  <Printer className="w-4 h-4" />
+                                </button>
+                                <button
+                                  onClick={() => handleWhatsAppBill(bill)}
+                                  className="p-1.5 text-slate-500 hover:text-emerald-600 bg-slate-50 hover:bg-emerald-50 rounded-lg border border-slate-200 transition-colors"
+                                  title="Send via WhatsApp"
+                                >
+                                  <MessageCircle className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
-              )}
-            </div>
-          </motion.div>
-        </motion.div>
+                <PaginationBar
+                  totalItems={filteredBills.length}
+                  currentPage={billPage}
+                  pageSize={BILLS_PAGE_SIZE}
+                  onPageChange={setBillPage}
+                  itemLabel="bills"
+                />
+              </>
+            )}
+          </div>
+        </div>
       )}
 
       {/* WhatsApp Manual Number Modal */}
