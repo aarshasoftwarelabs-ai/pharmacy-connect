@@ -135,7 +135,7 @@ ipcMain.handle('save-bill-pdf', async (_event, {
     let printPdfOptions: Electron.PrintToPDFOptions = {
       pageSize: 'A4',
       printBackground: true,
-      margins: { marginType: 'default' },
+      margins: { top: 0.35, bottom: 0.35, left: 0.35, right: 0.35 },
     };
 
     if (widthType === '80MM' || widthType === '58MM') {
@@ -149,7 +149,7 @@ ipcMain.handle('save-bill-pdf', async (_event, {
       printPdfOptions = {
         pageSize: { width: widthInches, height: heightInches },
         printBackground: true,
-        margins: { marginType: 'none' },
+        margins: { top: 0, bottom: 0, left: 0, right: 0 },
       };
     }
 
