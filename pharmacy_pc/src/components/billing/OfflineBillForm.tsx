@@ -796,20 +796,30 @@ export default function OfflineBillForm({ onSuccess }: Props) {
               ) : (
                 <div className="space-y-2.5 max-h-[360px] overflow-y-auto pr-1 custom-scrollbar">
                   {items.map((item, index) => {
-                    const matchedMed = catalogue.find(m =>
-                      m.name.toLowerCase() === item.medicineName.trim().toLowerCase() ||
-                      (item.medicineName && item.medicineName.toLowerCase().startsWith(m.name.toLowerCase()))
-                    );
-                    const isOutOfStock = matchedMed ? (matchedMed.currentStock <= 0 || (matchedMed.stock ?? 0) <= 0) : false;
-                    const substitutes = (matchedMed && matchedMed.genericName && matchedMed.genericName.toLowerCase() !== 'general formulation')
+                    const trimmedItemName = item.medicineName.trim().toLowerCase();
+                    const matchedMed =
+                      (item.medicineId !== undefined && item.medicineId !== null && item.medicineId !== ''
+                        ? catalogue.find(m => String(m.id) === String(item.medicineId))
+                        : undefined) ||
+                      (trimmedItemName
+                        ? catalogue.find(m => m.name.trim().toLowerCase() === trimmedItemName) ||
+                          catalogue.find(m => trimmedItemName.startsWith(m.name.trim().toLowerCase()))
+                        : undefined);
+                    const availableStock = Number(matchedMed?.currentStock ?? matchedMed?.stock ?? 0);
+                    const isOutOfStock = matchedMed ? availableStock <= 0 : false;
+                    const cleanGeneric =
+                      matchedMed?.genericName && matchedMed.genericName.trim().toLowerCase() !== 'general formulation'
+                        ? matchedMed.genericName.trim()
+                        : '';
+                    const substitutes = cleanGeneric
                       ? catalogue.filter(m =>
-                          m.id !== matchedMed.id &&
-                          (m.currentStock > 0 || (m.stock ?? 0) > 0) &&
+                          m.id !== matchedMed?.id &&
+                          Number(m.currentStock ?? m.stock ?? 0) > 0 &&
                           m.genericName &&
                           (
-                            m.genericName.trim().toLowerCase() === matchedMed.genericName.trim().toLowerCase() ||
-                            m.genericName.toLowerCase().includes(matchedMed.genericName.trim().toLowerCase()) ||
-                            matchedMed.genericName.trim().toLowerCase().includes(m.genericName.toLowerCase())
+                            m.genericName.trim().toLowerCase() === cleanGeneric.toLowerCase() ||
+                            m.genericName.toLowerCase().includes(cleanGeneric.toLowerCase()) ||
+                            cleanGeneric.toLowerCase().includes(m.genericName.toLowerCase())
                           )
                         ).slice(0, 5)
                       : [];
@@ -921,7 +931,7 @@ export default function OfflineBillForm({ onSuccess }: Props) {
                                 <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                                 <span>
                                   {isOutOfStock ? `"${matchedMed?.name}" is Out of Stock!` : `Same Salt Brands for "${matchedMed?.name}":`}
-                                  {matchedMed?.genericName ? ` (${matchedMed.genericName})` : ''}
+                                  {cleanGeneric ? ` (${cleanGeneric})` : ''}
                                 </span>
                               </span>
                             </div>
@@ -949,7 +959,7 @@ export default function OfflineBillForm({ onSuccess }: Props) {
                               </div>
                             ) : (
                               <div className="text-[11px] text-amber-700 italic">
-                                No in-stock substitute found in inventory with salt: {matchedMed?.genericName || 'this formula'}
+                                No in-stock substitute found in inventory{cleanGeneric ? ` with salt: ${cleanGeneric}` : '.'}
                               </div>
                             )}
                           </div>

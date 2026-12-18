@@ -142,6 +142,28 @@ const drawRect = (cmds: string[], x: number, y: number, w: number, h: number, fi
   }
 };
 
+const drawRightCourier = (
+  cmds: string[],
+  rightX: number,
+  y: number,
+  text: unknown,
+  font: 'F3' | 'F4' = 'F3',
+  size = 7.5,
+  rgb = '0.08 0.11 0.17'
+) => {
+  const escaped = escapePdfText(text);
+  // Courier/Courier-Bold advance width is strictly 600/1000 em per character
+  const unescapedLen = String(text ?? '')
+    .replace(/₹/g, 'Rs.')
+    .replace(/•/g, '-')
+    .replace(/×/g, 'x')
+    .replace(/[^\x20-\x7E]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim().length;
+  const x = Math.max(4, rightX - unescapedLen * size * 0.6);
+  cmds.push(`BT /${font} ${size} Tf ${rgb} rg 1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm (${escaped}) Tj ET`);
+};
+
 const buildA4Pages = (bill: PdfBillData): { pageW: number; pageH: number; streams: string[] } => {
   const PAGE_W = 595;
   const PAGE_H = 842;
@@ -212,7 +234,7 @@ const buildA4Pages = (bill: PdfBillData): { pageW: number; pageH: number; stream
     drawText(cmds, 444, y + 1, 'GST%', 'F2', 9);
     drawText(cmds, 494, y + 1, 'Amount', 'F2', 9);
 
-    return y - 22;
+    return y - 24;
   };
 
   let curY = drawHeader(false);
@@ -223,7 +245,7 @@ const buildA4Pages = (bill: PdfBillData): { pageW: number; pageH: number; stream
     curY -= 20;
   } else {
     items.forEach((item, idx) => {
-      if (curY < 175) {
+      if (curY < 205) {
         drawText(cmds, LEFT, 36, 'Continued on next page...', 'F1', 8.5, '0.45 0.50 0.58');
         streams.push(cmds.join('\n'));
         cmds = [];
@@ -243,7 +265,7 @@ const buildA4Pages = (bill: PdfBillData): { pageW: number; pageH: number; stream
     });
   }
 
-  if (curY < 175) {
+  if (curY < 205) {
     drawText(cmds, LEFT, 36, 'Continued on next page...', 'F1', 8.5, '0.45 0.50 0.58');
     streams.push(cmds.join('\n'));
     cmds = [];
@@ -282,12 +304,14 @@ const buildA4Pages = (bill: PdfBillData): { pageW: number; pageH: number; stream
     const sgst = Number(bill.totalSgst || gstAmt / 2);
     drawText(cmds, sumLeft, sumY, 'CGST + SGST:', 'F1', 9.5, '0.35 0.41 0.50');
     drawText(cmds, 470, sumY, `${formatPlainNum(cgst)} + ${formatPlainNum(sgst)}`, 'F1', 9.5);
-    sumY -= 18;
+    sumY -= 16;
   }
 
+  // Ensure crisp 10pt whitespace gap above the GRAND TOTAL box top (rect top = sumY + 18)
+  sumY -= 12;
   drawRect(cmds, sumLeft - 8, sumY - 8, RIGHT - sumLeft + 8, 26, '0.93 0.99 0.96', '0.02 0.59 0.41');
-  drawText(cmds, sumLeft, sumY, 'GRAND TOTAL:', 'F2', 11, '0.02 0.47 0.34');
-  drawText(cmds, 466, sumY, formatMoney(bill.total), 'F2', 11, '0.02 0.47 0.34');
+  drawText(cmds, sumLeft, sumY + 1, 'GRAND TOTAL:', 'F2', 11, '0.02 0.47 0.34');
+  drawText(cmds, 466, sumY + 1, formatMoney(bill.total), 'F2', 11, '0.02 0.47 0.34');
 
   drawLine(cmds, LEFT, 54, RIGHT, 54, 0.5, '0.88 0.90 0.94');
   drawText(cmds, LEFT, 38, 'System Generated Tax Invoice  |  Wishing you good health  |  Powered by DavaSetu', 'F1', 8.5, '0.45 0.50 0.58');
@@ -301,110 +325,116 @@ const buildThermalPages = (bill: PdfBillData, format: '80MM' | '58MM'): { pageW:
   const PAGE_W = is58 ? 164 : 227;
   const PAD = is58 ? 8 : 11;
   const RIGHT = PAGE_W - PAD;
+  const BODY_SIZE = is58 ? 7 : 7.5;
 
   const items = Array.isArray(bill.items) ? bill.items : [];
   const formattedDate = formatIstDate(bill.createdAt || bill.billDate);
   const pharmacyName = bill.pharmacyName || 'DavaSetu Pharmacy';
   const modeLabel = bill.paymentMode === 'CREDIT' ? 'UDHAR' : (bill.paymentMode || 'CASH');
 
-  // Pre-calculate exact vertical receipt roll height so zero blank paper tail shows on mobile
-  const headerLines = 5 + (bill.pharmacyAddress && !is58 ? 1 : 0) + (bill.pharmacyGstin ? 1 : 0) + (bill.pharmacyRegNo ? 1 : 0);
-  const metaLines = 3 + (bill.doctorName ? 1 : 0);
-  const itemHeight = Math.max(1, items.length) * (is58 ? 22 : 24);
-  const totalsHeight = 96;
-  const PAGE_H = Math.max(290, 68 + headerLines * 11 + metaLines * 11 + itemHeight + totalsHeight);
-
+  // Render relative to y = 0 moving downward (negative y), then translate by exact computed page height
   const cmds: string[] = [];
-  let y = PAGE_H - 18;
+  let y = 0;
 
   // Store Header
   drawText(cmds, PAD, y, truncateText(pharmacyName.toUpperCase(), is58 ? 22 : 28), 'F4', is58 ? 9 : 11, '0.05 0.08 0.14');
-  y -= 11;
+  y -= 12;
   if (!is58 && bill.pharmacyAddress) {
     drawText(cmds, PAD, y, truncateText(bill.pharmacyAddress, 35), 'F3', 7.5, '0.35 0.41 0.50');
-    y -= 10;
+    y -= 11;
   }
   if (bill.pharmacyPhone) {
-    drawText(cmds, PAD, y, `Ph: ${bill.pharmacyPhone}`, 'F3', is58 ? 7 : 7.5, '0.35 0.41 0.50');
-    y -= 10;
+    drawText(cmds, PAD, y, `Ph: ${bill.pharmacyPhone}`, 'F3', BODY_SIZE, '0.35 0.41 0.50');
+    y -= 11;
   }
   if (bill.pharmacyGstin) {
-    drawText(cmds, PAD, y, `GSTIN: ${truncateText(bill.pharmacyGstin, is58 ? 18 : 22)}`, 'F4', is58 ? 7 : 7.5, '0.20 0.25 0.33');
-    y -= 10;
+    drawText(cmds, PAD, y, `GSTIN: ${truncateText(bill.pharmacyGstin, is58 ? 18 : 22)}`, 'F4', BODY_SIZE, '0.20 0.25 0.33');
+    y -= 11;
   }
   if (!is58 && bill.pharmacyRegNo) {
     drawText(cmds, PAD, y, `DL: ${truncateText(bill.pharmacyRegNo, 26)}`, 'F3', 7.5, '0.35 0.41 0.50');
-    y -= 10;
+    y -= 11;
   }
 
+  y -= 2;
   drawLine(cmds, PAD, y, RIGHT, y, 0.7, '0.50 0.55 0.62', true);
-  y -= 11;
+  y -= 13;
 
   // Bill Metadata
-  drawText(cmds, PAD, y, `Bill: ${truncateText(bill.billNumber || `#${bill.id}`, is58 ? 16 : 20)}`, 'F4', is58 ? 7.5 : 8.5);
-  drawText(cmds, is58 ? 118 : 170, y, bill.paymentStatus || 'PAID', 'F4', is58 ? 7.5 : 8.5, '0.02 0.47 0.34');
-  y -= 10;
+  drawText(cmds, PAD, y, `Bill: ${truncateText(bill.billNumber || `#${bill.id}`, is58 ? 15 : 20)}`, 'F4', is58 ? 7.2 : 8.5);
+  drawRightCourier(cmds, RIGHT, y, bill.paymentStatus || 'PAID', 'F4', is58 ? 7.2 : 8.5, '0.02 0.47 0.34');
+  y -= 11;
   drawText(cmds, PAD, y, formattedDate, 'F3', is58 ? 6.8 : 7.5, '0.35 0.41 0.50');
-  y -= 10;
+  y -= 11;
   drawText(cmds, PAD, y, `Cust: ${truncateText(bill.customerName || 'Walk-in', is58 ? 20 : 28)}`, 'F4', is58 ? 7.2 : 8);
-  y -= 10;
+  y -= 11;
   if (bill.doctorName) {
-    drawText(cmds, PAD, y, `Dr: ${truncateText(bill.doctorName, is58 ? 20 : 28)}`, 'F3', is58 ? 7 : 7.5, '0.35 0.41 0.50');
-    y -= 10;
+    drawText(cmds, PAD, y, `Dr: ${truncateText(bill.doctorName, is58 ? 20 : 28)}`, 'F3', BODY_SIZE, '0.35 0.41 0.50');
+    y -= 11;
   }
 
+  y -= 2;
   drawLine(cmds, PAD, y, RIGHT, y, 0.7, '0.50 0.55 0.62', true);
-  y -= 10;
+  y -= 12;
 
   // Column Headings
-  drawText(cmds, PAD, y, 'ITEM / DETAILS', 'F4', is58 ? 7 : 7.5);
-  drawText(cmds, is58 ? 122 : 178, y, 'AMT(Rs)', 'F4', is58 ? 7 : 7.5);
-  y -= 4;
+  drawText(cmds, PAD, y, 'ITEM / DETAILS', 'F4', BODY_SIZE);
+  drawRightCourier(cmds, RIGHT, y, 'AMT(Rs)', 'F4', BODY_SIZE);
+  y -= 5;
   drawLine(cmds, PAD, y, RIGHT, y, 0.5, '0.75 0.79 0.84');
-  y -= 10;
+  y -= 12;
 
   // Items
   const renderItems = items.length > 0 ? items : [{ medicineName: 'General Supplies', quantity: 1, unitPrice: bill.total, gstRate: 0, lineTotal: bill.total }];
   renderItems.forEach((item, idx) => {
     const lineTotal = Number(item.lineTotal ?? (Number(item.quantity || 0) * Number(item.unitPrice || 0)));
     drawText(cmds, PAD, y, truncateText(`${idx + 1}. ${item.medicineName || 'Medicine'}`, is58 ? 24 : 33), 'F4', is58 ? 7.2 : 8);
-    y -= 10;
+    y -= 11;
     const detailLine = `${item.quantity || 1} x ${formatPlainNum(item.unitPrice)} (GST ${Number(item.gstRate || 0)}%)`;
-    drawText(cmds, PAD + 4, y, truncateText(detailLine, is58 ? 20 : 27), 'F3', is58 ? 6.6 : 7.2, '0.35 0.41 0.50');
-    drawText(cmds, is58 ? 122 : 176, y, formatPlainNum(lineTotal), 'F4', is58 ? 7.2 : 8);
-    y -= is58 ? 12 : 14;
+    drawText(cmds, PAD + 4, y, truncateText(detailLine, is58 ? 19 : 26), 'F3', is58 ? 6.6 : 7.2, '0.35 0.41 0.50');
+    drawRightCourier(cmds, RIGHT, y, formatPlainNum(lineTotal), 'F4', is58 ? 7.2 : 8);
+    y -= is58 ? 13 : 15;
   });
 
   drawLine(cmds, PAD, y + 3, RIGHT, y + 3, 0.7, '0.50 0.55 0.62', true);
-  y -= 9;
+  y -= 11;
 
   // Totals
-  drawText(cmds, PAD, y, 'Subtotal:', 'F3', is58 ? 7 : 7.5);
-  drawText(cmds, is58 ? 114 : 168, y, formatMoney(bill.subtotal), 'F3', is58 ? 7 : 7.5);
-  y -= 10;
+  drawText(cmds, PAD, y, 'Subtotal:', 'F3', BODY_SIZE);
+  drawRightCourier(cmds, RIGHT, y, formatMoney(bill.subtotal), 'F3', BODY_SIZE);
+  y -= 12;
   if (Number(bill.discount || 0) > 0) {
-    drawText(cmds, PAD, y, 'Discount:', 'F3', is58 ? 7 : 7.5, '0.82 0.22 0.22');
-    drawText(cmds, is58 ? 110 : 164, y, `-${formatMoney(bill.discount)}`, 'F3', is58 ? 7 : 7.5, '0.82 0.22 0.22');
-    y -= 10;
+    drawText(cmds, PAD, y, 'Discount:', 'F3', BODY_SIZE, '0.82 0.22 0.22');
+    drawRightCourier(cmds, RIGHT, y, `-${formatMoney(bill.discount)}`, 'F3', BODY_SIZE, '0.82 0.22 0.22');
+    y -= 12;
   }
   if (Number(bill.totalGst || 0) > 0) {
-    drawText(cmds, PAD, y, 'GST Included:', 'F3', is58 ? 7 : 7.5, '0.35 0.41 0.50');
-    drawText(cmds, is58 ? 118 : 172, y, formatPlainNum(bill.totalGst), 'F3', is58 ? 7 : 7.5);
-    y -= 11;
+    drawText(cmds, PAD, y, 'GST Included:', 'F3', BODY_SIZE, '0.35 0.41 0.50');
+    drawRightCourier(cmds, RIGHT, y, formatMoney(bill.totalGst), 'F3', BODY_SIZE);
+    y -= 12;
   }
 
+  // Explicit spacing so NET TOTAL box top (y + 13) NEVER touches the previous text baseline
+  y -= 11;
   drawRect(cmds, PAD, y - 5, RIGHT - PAD, 18, '0.94 0.96 0.98', '0.20 0.25 0.33');
-  drawText(cmds, PAD + 4, y + 1, 'NET TOTAL:', 'F4', is58 ? 8 : 9);
-  drawText(cmds, is58 ? 104 : 154, y + 1, formatMoney(bill.total), 'F4', is58 ? 8 : 9);
-  y -= 16;
+  drawText(cmds, PAD + 5, y + 1, 'NET TOTAL:', 'F4', is58 ? 7.8 : 9);
+  drawRightCourier(cmds, RIGHT - 5, y + 1, formatMoney(bill.total), 'F4', is58 ? 7.8 : 9);
+  y -= 20;
 
   drawText(cmds, PAD, y, `Paid via ${modeLabel}`, 'F3', is58 ? 6.8 : 7.5, '0.35 0.41 0.50');
-  y -= 12;
-  drawLine(cmds, PAD, y + 4, RIGHT, y + 4, 0.5, '0.75 0.79 0.84', true);
-  y -= 6;
+  y -= 11;
+  drawLine(cmds, PAD, y + 3, RIGHT, y + 3, 0.5, '0.75 0.79 0.84', true);
+  y -= 10;
   drawText(cmds, PAD, y, is58 ? 'Thank You! - DavaSetu' : 'GET WELL SOON! - Powered by DavaSetu', 'F4', is58 ? 6.8 : 7.2, '0.35 0.41 0.50');
 
-  return { pageW: PAGE_W, pageH: PAGE_H, streams: [cmds.join('\n')] };
+  const TOP_MARGIN = 22;
+  const BOTTOM_MARGIN = 20;
+  const PAGE_H = Math.ceil(Math.abs(y) + TOP_MARGIN + BOTTOM_MARGIN);
+  const topOrigin = PAGE_H - TOP_MARGIN;
+
+  // Apply clean single page translation matrix so all coordinates sit strictly inside [BOTTOM_MARGIN, PAGE_H - TOP_MARGIN]
+  const finalStream = [`1 0 0 1 0 ${topOrigin.toFixed(2)} cm`, ...cmds].join('\n');
+  return { pageW: PAGE_W, pageH: PAGE_H, streams: [finalStream] };
 };
 
 /**
