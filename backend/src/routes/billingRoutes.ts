@@ -6,6 +6,9 @@ import { requirePermission } from '../middleware/requirePermission';
 
 const router = Router();
 
+// Public token-verified PDF invoice endpoint for customer WhatsApp links
+router.get('/public/:token/pdf', BillingController.downloadPublicBillPdf);
+
 router.use(authenticate);
 
 // Live Mobile-to-PC Wireless Scanner Sync (strictly authenticated & isolated per store)
@@ -20,6 +23,9 @@ router.get('/pharmacy/:pharmacyId/queue', requirePermission('BILLING_VIEW'), Bil
 // Get all bills for a pharmacy
 router.get('/pharmacy/:pharmacyId', requirePermission('BILLING_VIEW'), BillingController.getPharmacyBills);
 router.get('/', requirePermission('BILLING_VIEW'), BillingController.getPharmacyBills);
+
+// Get signed PDF share URL for WhatsApp invoice
+router.get('/:billId/pdf-link', requirePermission('BILLING_VIEW'), BillingController.getBillPdfShareLink);
 
 // Get a single bill by ID
 router.get('/:billId', requirePermission('BILLING_VIEW'), BillingController.getBillById);

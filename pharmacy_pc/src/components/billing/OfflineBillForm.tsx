@@ -22,7 +22,7 @@ export default function OfflineBillForm({ onSuccess }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [createdBill, setCreatedBill] = useState<Bill | null>(null);
 
-  const [customerName, setCustomerName] = useState('Walk-in Customer');
+  const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [doctorName, setDoctorName] = useState('');
   const [items, setItems] = useState<Array<{ 
@@ -199,60 +199,62 @@ export default function OfflineBillForm({ onSuccess }: Props) {
     };
   }, [handleIncomingMobileScan]);
 
+  const addMedicineToCart = (match: Medicine) => {
+    const pack = parsePackCount(match.packSize);
+    const price = match.sellingPrice || match.mrp || 0;
+
+    AudioAlert.playBarcodeBeep();
+    setBarcodeStatus({
+      type: 'success',
+      message: `✓ Added: ${match.name} (₹${price})`
+    });
+    setTimeout(() => setBarcodeStatus(null), 3000);
+
+    setItems(prev => {
+      const existingIdx = prev.findIndex(it => it.medicineName.toLowerCase() === match.name.toLowerCase());
+      if (existingIdx !== -1) {
+        const updated = [...prev];
+        updated[existingIdx] = { ...updated[existingIdx], quantity: updated[existingIdx].quantity + 1 };
+        return updated;
+      }
+      const nextItem = {
+        medicineId: match.id,
+        barcode: match.barcode,
+        medicineName: match.name,
+        quantity: 1,
+        unitPrice: price,
+        stripPrice: price,
+        packCount: pack,
+        isLooseTablet: false,
+        hsnCode: match.hsnCode || '',
+        gstRate: normalizeGstRate(match.gstRate),
+      };
+      if (prev.length === 1 && !prev[0].medicineName.trim()) {
+        return [nextItem];
+      }
+      return [...prev, nextItem];
+    });
+  };
+
   const handleBarcodeScan = (rawCode: string) => {
     const code = rawCode.trim();
     if (!code) return;
 
     const lowerCode = code.toLowerCase();
     // Search medicine by barcode, SKU, ID, batch number, or name (exact or substring)
-    const match = catalogue.find(m => 
+    const match = catalogue.find(m =>
       (m.barcode && m.barcode.toLowerCase() === lowerCode) ||
       (m.sku && m.sku.toLowerCase() === lowerCode) ||
       (m.id && m.id.toString() === code) ||
       (m.batches && m.batches.some(b => b.batchNumber.toLowerCase() === lowerCode)) ||
       (m.name.toLowerCase() === lowerCode)
-    ) || catalogue.find(m => 
+    ) || catalogue.find(m =>
       m.name.toLowerCase().includes(lowerCode) ||
       (m.genericName && m.genericName.toLowerCase().includes(lowerCode))
     );
 
     if (match) {
-      AudioAlert.playBarcodeBeep();
-      setBarcodeStatus({ 
-        type: 'success', 
-        message: `✓ Scanned: ${match.name} (₹${match.sellingPrice || 0})` 
-      });
-      setTimeout(() => setBarcodeStatus(null), 3000);
-
-      // Check if medicine already exists in cart
-      setItems(prev => {
-        const existingIdx = prev.findIndex(it => it.medicineName.toLowerCase() === match.name.toLowerCase());
-        if (existingIdx !== -1) {
-          const updated = [...prev];
-          updated[existingIdx].quantity += 1;
-          return updated;
-        }
-        if (prev.length === 1 && !prev[0].medicineName.trim()) {
-          return [{
-            medicineId: match.id,
-            barcode: match.barcode,
-            medicineName: match.name,
-            quantity: 1,
-            unitPrice: match.sellingPrice || 0,
-            hsnCode: match.hsnCode || '',
-            gstRate: normalizeGstRate(match.gstRate)
-          }];
-        }
-        return [...prev, {
-          medicineId: match.id,
-          barcode: match.barcode,
-          medicineName: match.name,
-          quantity: 1,
-          unitPrice: match.sellingPrice || 0,
-          hsnCode: match.hsnCode || '',
-          gstRate: normalizeGstRate(match.gstRate)
-        }];
-      });
+      addMedicineToCart(match);
     } else {
       AudioAlert.playBarcodeBeep();
       setBarcodeStatus({ 
@@ -458,7 +460,7 @@ export default function OfflineBillForm({ onSuccess }: Props) {
   const total = totalTaxableAmount + totalGst;
 
   const resetForm = () => {
-    setCustomerName('Walk-in Customer');
+    setCustomerName('');
     setCustomerPhone('');
     setDoctorName('');
     setItems([]);
@@ -518,10 +520,7 @@ export default function OfflineBillForm({ onSuccess }: Props) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!customerName.trim()) {
-      setError('Customer name is required.');
-      return;
-    }
+    const resolvedCustomerName = customerName.trim() || 'Walk-in Customer';
     if (items.length === 0 || items.every(item => !item.medicineName.trim())) {
       setError('Billing cart is empty. Please add or scan at least one medicine before generating bill.');
       return;
@@ -537,7 +536,7 @@ export default function OfflineBillForm({ onSuccess }: Props) {
 
       const newBill = await BillingService.createBill({
         pharmacyId: getPharmacyId(),
-        customerName,
+        customerName: resolvedCustomerName,
         customerPhone,
         doctorName: doctorName.trim() || undefined,
         billType: 'OFFLINE',
@@ -625,8 +624,8 @@ export default function OfflineBillForm({ onSuccess }: Props) {
                   type="text"
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
-                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-colors text-sm font-medium"
-                  required
+                  placeholder="Enter Customer Name"
+                  className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:bg-white transition-colors text-sm font-medium placeholder-slate-400"
                 />
               </div>
               <div>
@@ -672,33 +671,41 @@ export default function OfflineBillForm({ onSuccess }: Props) {
                   <span>Scan SKU:</span>
                 </div>
                 <div className="flex-1 relative">
-                  <input
-                    ref={barcodeInputRef}
-                    type="text"
+                  <MedicineSearchDropdown
+                    catalogue={catalogue}
                     value={barcodeInput}
-                    onChange={(e) => setBarcodeInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleBarcodeScan(barcodeInput);
+                    inputRef={barcodeInputRef}
+                    required={false}
+                    showLeftIcon={false}
+                    allowCustomEntry={false}
+                    onChange={(val, selectedMed) => {
+                      if (selectedMed) {
+                        addMedicineToCart(selectedMed);
+                        setBarcodeInput('');
+                        setTimeout(() => barcodeInputRef.current?.focus(), 0);
+                      } else {
+                        setBarcodeInput(val);
                       }
                     }}
-                    placeholder="Scan from Mobile App, or enter Barcode / SKU & press Enter..."
-                    className="w-full pl-3 pr-20 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    onEnterSubmit={(raw) => handleBarcodeScan(raw)}
+                    placeholder="Scan Barcode / SKU or type Medicine Name..."
+                    inputClassName="w-full pl-3 pr-20 py-2 bg-white border border-slate-300 rounded-xl text-sm font-semibold text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    rightSlot={
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (barcodeInput.trim()) {
+                            handleBarcodeScan(barcodeInput);
+                          }
+                        }}
+                        className="absolute right-1.5 top-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1"
+                        title="Find Medicine"
+                      >
+                        <Search className="w-3.5 h-3.5" />
+                        Enter
+                      </button>
+                    }
                   />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (barcodeInput.trim()) {
-                        handleBarcodeScan(barcodeInput);
-                      }
-                    }}
-                    className="absolute right-1.5 top-1 px-3 py-1.5 bg-slate-800 hover:bg-slate-900 text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1"
-                    title="Find Medicine"
-                  >
-                    <Search className="w-3.5 h-3.5" />
-                    Enter
-                  </button>
                 </div>
               </div>
 

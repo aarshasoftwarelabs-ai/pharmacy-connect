@@ -1,4 +1,6 @@
 import { Bill } from '../types/billing';
+import { BillingService } from '../services/billingService';
+import { exportBillPdf, normalizeExportPdfFormat } from './printUtils';
 
 export const sanitizeIndianPhoneNumber = (phone: string): string => {
   const digits = phone.replace(/\D/g, '');
@@ -14,48 +16,17 @@ export const sanitizeIndianPhoneNumber = (phone: string): string => {
 export const generateWhatsAppBillText = (
   bill: Bill,
   pharmacyName: string = 'DavaSetu Pharmacy',
-  pharmacyPhone: string = ''
+  pdfUrl?: string
 ): string => {
-  const formattedDate = new Date(bill.createdAt || new Date()).toLocaleString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit'
-  });
-
-  const itemsList = (bill.items || [])
-    .map((item, idx) => {
-      const lineTotal = Number(item.lineTotal || (item.quantity * item.unitPrice)).toFixed(2);
-      return `${idx + 1}. *${item.medicineName}* (Qty: ${item.quantity}) - ₹${lineTotal}`;
-    })
-    .join('\n');
-
-  let text = `🧾 *TAX INVOICE / DIGITAL BILL*\n`;
-  text += `🏥 *${pharmacyName}*\n`;
-  if (pharmacyPhone) text += `📞 Contact: ${pharmacyPhone}\n`;
-  text += `------------------------------------\n`;
-  text += `📄 *Bill No:* ${bill.billNumber}\n`;
-  text += `👤 *Customer:* ${bill.customerName}\n`;
-  text += `📅 *Date:* ${formattedDate}\n`;
-  text += `💳 *Payment:* ${bill.paymentStatus || 'PAID'}\n`;
-  text += `------------------------------------\n`;
-  text += `💊 *Prescribed Medicines:*\n`;
-  text += `${itemsList || 'General Medical Supplies'}\n`;
-  text += `------------------------------------\n`;
-  text += `Subtotal: ₹${Number(bill.subtotal).toFixed(2)}\n`;
-  if (Number(bill.discount) > 0) {
-    text += `Discount: -₹${Number(bill.discount).toFixed(2)}\n`;
+  const billNo = bill.billNumber || `#${bill.id}`;
+  const amount = Number(bill.total || 0).toFixed(2);
+  if (pdfUrl) {
+    return (
+      `*${pharmacyName}* - Tax Invoice *${billNo}* (₹${amount})\n` +
+      `📄 Download PDF Bill: ${pdfUrl}`
+    );
   }
-  if (Number(bill.totalGst || 0) > 0) {
-    text += `GST Included: ₹${Number(bill.totalGst || 0).toFixed(2)}\n`;
-  }
-  text += `*GRAND TOTAL: ₹${Number(bill.total).toFixed(2)}*\n`;
-  text += `------------------------------------\n`;
-  text += `🙏 Thank you for choosing us! Wishing you a speedy recovery.\n`;
-  text += `_Powered by DavaSetu Healthcare_`;
-
-  return text;
+  return `*${pharmacyName}* - Tax Invoice *${billNo}* (₹${amount})`;
 };
 
 export const openExternalLink = (url: string) => {
@@ -73,11 +44,12 @@ export const openExternalLink = (url: string) => {
   window.open(url, '_blank');
 };
 
-export const sendWhatsAppBill = (
+export const sendWhatsAppBill = async (
   bill: Bill,
   recipientPhone?: string,
-  pharmacyName: string = 'DavaSetu Pharmacy'
-): boolean => {
+  pharmacyName: string = 'DavaSetu Pharmacy',
+  format: 'A4' | '80MM' | '58MM' | 'THERMAL_80MM' | 'THERMAL_58MM' = 'A4'
+): Promise<boolean> => {
   let targetPhone = recipientPhone || bill.customerPhone || '';
   targetPhone = sanitizeIndianPhoneNumber(targetPhone);
 
@@ -103,11 +75,28 @@ export const sendWhatsAppBill = (
     return false;
   }
 
-  const messageText = generateWhatsAppBillText(bill, pharmacyName);
-  const encodedMessage = encodeURIComponent(messageText);
+  const pdfFormat = normalizeExportPdfFormat(format);
 
-  // Universal WhatsApp link compatible with WhatsApp Desktop & WhatsApp Web
-  const waUrl = `https://api.whatsapp.com/send?phone=${targetPhone}&text=${encodedMessage}`;
-  openExternalLink(waUrl);
+  // Try signed public PDF URL first so customer opens genuine Tax Invoice PDF in 1 click
+  let pdfUrl = '';
+  const billIdNum = Number(bill.id);
+  if (Number.isInteger(billIdNum) && billIdNum > 0) {
+    try {
+      pdfUrl = await BillingService.getBillPdfLink(billIdNum, pdfFormat);
+    } catch (err) {
+      console.warn('Could not fetch public PDF URL, exporting local PDF fallback:', err);
+    }
+  }
+
+  if (pdfUrl && /^https?:\/\//i.test(pdfUrl)) {
+    const messageText = generateWhatsAppBillText(bill, pharmacyName, pdfUrl);
+    const waUrl = `https://api.whatsapp.com/send?phone=${targetPhone}&text=${encodeURIComponent(messageText)}`;
+    openExternalLink(waUrl);
+    return true;
+  }
+
+  // Offline / fallback: generate real local .pdf file & open WhatsApp chat directly to attach/drag
+  await exportBillPdf(bill, pdfFormat, pharmacyName);
+  openExternalLink(`https://api.whatsapp.com/send?phone=${targetPhone}`);
   return true;
 };

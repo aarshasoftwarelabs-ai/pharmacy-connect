@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, shell, ipcMain, nativeImage } from 'electron';
 import path from 'node:path';
+import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 // Set Application User Model ID on Windows for custom taskbar icon & notifications
@@ -100,6 +101,78 @@ ipcMain.handle('print-silent', async (_event, {
 
     printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
   });
+});
+
+// Export Tax Invoice directly as a real PDF file (A4, 80mm, or 58mm) to Downloads\DavaSetu_Bills and reveal in Explorer
+ipcMain.handle('save-bill-pdf', async (_event, {
+  html,
+  filename,
+  widthType = 'A4',
+}: {
+  html: string;
+  filename?: string;
+  widthType?: 'A4' | '80MM' | '58MM';
+}) => {
+  let pdfWin: BrowserWindow | null = null;
+  try {
+    pdfWin = new BrowserWindow({
+      show: false,
+      webPreferences: {
+        nodeIntegration: false,
+        contextIsolation: true,
+      },
+    });
+
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('PDF rendering timed out')), 12000);
+      pdfWin!.webContents.once('did-finish-load', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+      pdfWin!.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    });
+
+    let printPdfOptions: Electron.PrintToPDFOptions = {
+      pageSize: 'A4',
+      printBackground: true,
+      margins: { marginType: 'default' },
+    };
+
+    if (widthType === '80MM' || widthType === '58MM') {
+      const measuredPx = Number(
+        await pdfWin.webContents
+          .executeJavaScript('Math.max(document.body?.scrollHeight || 0, document.documentElement?.scrollHeight || 0)')
+          .catch(() => 600)
+      );
+      const widthInches = widthType === '58MM' ? 2.28 : 3.15;
+      const heightInches = Math.max(4.5, Math.min(20, (measuredPx / 96) + 0.45));
+      printPdfOptions = {
+        pageSize: { width: widthInches, height: heightInches },
+        printBackground: true,
+        margins: { marginType: 'none' },
+      };
+    }
+
+    const pdfData = await pdfWin.webContents.printToPDF(printPdfOptions);
+
+    const billsDir = path.join(app.getPath('downloads'), 'DavaSetu_Bills');
+    await fs.mkdir(billsDir, { recursive: true });
+    const safeName = String(filename || `Invoice_${Date.now()}.pdf`).replace(/[^A-Za-z0-9._-]/g, '_');
+    const finalName = safeName.toLowerCase().endsWith('.pdf') ? safeName : `${safeName}.pdf`;
+    const filePath = path.join(billsDir, finalName);
+    await fs.writeFile(filePath, pdfData);
+    shell.showItemInFolder(filePath);
+
+    return { success: true, filePath };
+  } catch (err: any) {
+    console.error('Failed to save bill PDF:', err);
+    return { success: false, error: err?.message || 'Unable to generate PDF' };
+  } finally {
+    if (pdfWin && !pdfWin.isDestroyed()) {
+      pdfWin.destroy();
+      pdfWin = null;
+    }
+  }
 });
 
 process.on('uncaughtException', (error) => {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Printer, FileText, MessageCircle } from 'lucide-react';
+import { CheckCircle2, Printer, FileText, MessageCircle, FileDown } from 'lucide-react';
 import { Bill } from '../../types/billing';
-import { printBill } from '../../utils/printUtils';
+import { printBill, exportBillPdf } from '../../utils/printUtils';
 import { sendWhatsAppBill } from '../../utils/whatsappUtils';
 import { AudioAlert } from '../../utils/audioAlertService';
 import { PharmacyService } from '../../services/pharmacyService';
@@ -261,24 +261,31 @@ export default function ReceiptAnimation({ bill, onClose }: Props) {
                    </div>
 
                    {/* Action Buttons */}
-                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 justify-center w-full max-w-md">
+                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 justify-center w-full max-w-xl">
                       <button 
                         onClick={() => printBill(bill, printFormat, pharmacyName, ownerName)}
-                        className="flex items-center justify-center px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-md text-sm font-bold transition-all"
+                        className="flex items-center justify-center px-3 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-md text-xs sm:text-sm font-bold transition-all"
                       >
                          <Printer className="w-4 h-4 mr-1.5" /> Print Slip
                       </button>
 
                       <button 
-                        onClick={() => sendWhatsAppBill(bill, bill.customerPhone, pharmacyName)}
-                        className="flex items-center justify-center px-4 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-md text-sm font-bold transition-all"
+                        onClick={() => exportBillPdf(bill, printFormat, pharmacyName, ownerName)}
+                        className="flex items-center justify-center px-3 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl shadow-md text-xs sm:text-sm font-bold transition-all"
                       >
-                         <MessageCircle className="w-4 h-4 mr-1.5" /> WhatsApp Bill
+                         <FileDown className="w-4 h-4 mr-1.5" /> Save PDF
+                      </button>
+
+                      <button 
+                        onClick={() => sendWhatsAppBill(bill, bill.customerPhone, pharmacyName, printFormat)}
+                        className="flex items-center justify-center px-3 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl shadow-md text-xs sm:text-sm font-bold transition-all"
+                      >
+                         <MessageCircle className="w-4 h-4 mr-1.5" /> WhatsApp PDF
                       </button>
 
                       <button 
                         onClick={onClose} 
-                        className="px-4 py-2.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl shadow-md text-sm font-bold transition-all text-center"
+                        className="px-3 py-2.5 bg-slate-800 hover:bg-slate-900 text-white rounded-xl shadow-md text-xs sm:text-sm font-bold transition-all text-center"
                       >
                          Done (New Bill)
                       </button>

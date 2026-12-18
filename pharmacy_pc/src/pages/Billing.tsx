@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useDeferredValue } from 'react';
 import { useOutletContext, useNavigate } from 'react-router-dom';
-import { Printer, MessageCircle, Receipt, User, Search, RefreshCw, Loader2, AlertCircle, X, Smartphone, Sparkles, CheckCircle2, Lock } from 'lucide-react';
+import { Printer, MessageCircle, Receipt, User, Search, RefreshCw, Loader2, AlertCircle, X, Smartphone, Sparkles, CheckCircle2, Lock, FileDown } from 'lucide-react';
 import { DashboardOutletContext } from '../services/pharmacyService';
 import { motion } from 'framer-motion';
 import { BillingService } from '../services/billingService';
@@ -8,7 +8,7 @@ import { Bill } from '../types/billing';
 import { getPharmacyId } from '../config/development';
 import OfflineBillForm from '../components/billing/OfflineBillForm';
 import PaginationBar from '../components/ui/PaginationBar';
-import { printBill } from '../utils/printUtils';
+import { printBill, exportBillPdf, PdfExportFormat } from '../utils/printUtils';
 import { sendWhatsAppBill } from '../utils/whatsappUtils';
 import { AudioAlert } from '../utils/audioAlertService';
 
@@ -32,6 +32,11 @@ export default function Billing() {
   const [billSearchQuery, setBillSearchQuery] = useState('');
   const deferredBillSearch = useDeferredValue(billSearchQuery);
   const [billStatusFilter, setBillStatusFilter] = useState<'ALL' | 'PAID' | 'UNPAID' | 'CANCELLED'>('ALL');
+  const [pdfFormat, setPdfFormat] = useState<PdfExportFormat>(() => {
+    const saved = localStorage.getItem('bill_pdf_format');
+    if (saved === '80MM' || saved === '58MM') return saved;
+    return 'A4';
+  });
   const [billPage, setBillPage] = useState(1);
   const BILLS_PAGE_SIZE = 20;
   const previousBillIdsRef = useRef<Set<string | number>>(new Set());
@@ -128,12 +133,19 @@ export default function Billing() {
     }
   };
 
-  const handleWhatsAppBill = (bill: Bill) => {
+  const handleWhatsAppBill = async (bill: Bill) => {
     if (bill.customerPhone && bill.customerPhone.trim().length >= 10) {
-      sendWhatsAppBill(bill, undefined, pharmacyName);
+      await sendWhatsAppBill(bill, undefined, pharmacyName, pdfFormat);
     } else {
       setManualPhone('');
       setWhatsAppModalBill(bill);
+    }
+  };
+
+  const handleDownloadPdf = async (bill: Bill) => {
+    const res = await exportBillPdf(bill, pdfFormat, pharmacyName);
+    if (!res.success && res.error) {
+      alert('PDF Export error: ' + res.error);
     }
   };
 
@@ -183,7 +195,7 @@ export default function Billing() {
     }
   };
 
-  const handleSendManualWhatsApp = (e: React.FormEvent) => {
+  const handleSendManualWhatsApp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!whatsAppModalBill) return;
     if (!manualPhone || manualPhone.trim().length < 10) {
@@ -191,7 +203,7 @@ export default function Billing() {
       return;
     }
     const cleanPhone = manualPhone.trim().replace(/\D/g, '');
-    sendWhatsAppBill(whatsAppModalBill, cleanPhone, pharmacyName);
+    await sendWhatsAppBill(whatsAppModalBill, cleanPhone, pharmacyName, pdfFormat);
     setWhatsAppModalBill(null);
     setManualPhone('');
   };
@@ -319,6 +331,27 @@ export default function Billing() {
                       }`}
                     >
                       {st === 'ALL' ? 'All' : st === 'UNPAID' ? 'Udhar' : st === 'CANCELLED' ? 'Returned' : 'Paid'}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="inline-flex items-center bg-slate-100 p-1 rounded-xl border border-slate-200 text-[11px] font-bold" title="Select PDF Size for Save PDF & WhatsApp PDF">
+                  <span className="px-2 text-slate-500">PDF:</span>
+                  {(['A4', '80MM', '58MM'] as const).map(fmt => (
+                    <button
+                      key={fmt}
+                      type="button"
+                      onClick={() => {
+                        setPdfFormat(fmt);
+                        try { localStorage.setItem('bill_pdf_format', fmt); } catch (_) {}
+                      }}
+                      className={`px-2 py-1.5 rounded-lg transition ${
+                        pdfFormat === fmt
+                          ? 'bg-white text-blue-700 shadow-sm'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {fmt === 'A4' ? 'A4' : fmt === '80MM' ? '80mm' : '58mm'}
                     </button>
                   ))}
                 </div>
@@ -462,9 +495,16 @@ export default function Billing() {
                                   <Printer className="w-4 h-4" />
                                 </button>
                                 <button
+                                  onClick={() => handleDownloadPdf(bill)}
+                                  className="p-1.5 text-slate-500 hover:text-blue-600 bg-slate-50 hover:bg-blue-50 rounded-lg border border-slate-200 transition-colors"
+                                  title="Save PDF Invoice (for WhatsApp Attach / Download)"
+                                >
+                                  <FileDown className="w-4 h-4" />
+                                </button>
+                                <button
                                   onClick={() => handleWhatsAppBill(bill)}
                                   className="p-1.5 text-slate-500 hover:text-emerald-600 bg-slate-50 hover:bg-emerald-50 rounded-lg border border-slate-200 transition-colors"
-                                  title="Send via WhatsApp"
+                                  title="Send PDF Link on WhatsApp"
                                 >
                                   <MessageCircle className="w-4 h-4" />
                                 </button>

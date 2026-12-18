@@ -638,6 +638,70 @@ export const printBill = async (
   return { success: true, silent: false };
 };
 
+export type PdfExportFormat = 'A4' | '80MM' | '58MM';
+
+export const normalizeExportPdfFormat = (format?: string): PdfExportFormat => {
+  const s = String(format || '').trim().toUpperCase();
+  if (s === '58MM' || s === 'THERMAL_58MM') return '58MM';
+  if (s === '80MM' || s === 'THERMAL_80MM' || s === 'THERMAL') return '80MM';
+  return 'A4';
+};
+
+export const exportBillPdf = async (
+  bill: Bill,
+  format: 'A4' | '80MM' | '58MM' | 'THERMAL_80MM' | 'THERMAL_58MM' = 'A4',
+  defaultPharmacyName = 'DavaSetu Pharmacy',
+  defaultOwnerName = 'Admin'
+): Promise<{ success: boolean; filePath?: string; error?: string }> => {
+  let pharmacyName = defaultPharmacyName;
+  let ownerName = defaultOwnerName;
+
+  try {
+    const localData = localStorage.getItem('pharmacy_profile_data');
+    if (localData) {
+      const profile = JSON.parse(localData);
+      if (profile.name) pharmacyName = profile.name;
+      if (profile.ownerName) ownerName = profile.ownerName;
+    }
+  } catch (_) {}
+
+  const pdfFormat = normalizeExportPdfFormat(format);
+  let exportHtml = '';
+  let fallbackPrintFmt: 'A4' | 'THERMAL_80MM' | 'THERMAL_58MM' = 'A4';
+
+  if (pdfFormat === '58MM') {
+    exportHtml = generateThermalPrintHTML(bill, pharmacyName, '58MM', false);
+    fallbackPrintFmt = 'THERMAL_58MM';
+  } else if (pdfFormat === '80MM') {
+    exportHtml = generateThermalPrintHTML(bill, pharmacyName, '80MM', false);
+    fallbackPrintFmt = 'THERMAL_80MM';
+  } else {
+    exportHtml = generateA4PrintHTML(bill, pharmacyName, ownerName, false);
+    fallbackPrintFmt = 'A4';
+  }
+
+  const ipc = typeof window !== 'undefined' ? (window as any).ipcRenderer : undefined;
+
+  if (ipc && typeof ipc.invoke === 'function') {
+    try {
+      const res = await ipc.invoke('save-bill-pdf', {
+        html: exportHtml,
+        filename: `Invoice_${bill.billNumber || bill.id}_${pdfFormat}.pdf`,
+        widthType: pdfFormat,
+      });
+      if (res && res.success) {
+        return res;
+      }
+      return { success: false, error: res?.error || 'Could not save PDF file' };
+    } catch (err: any) {
+      return { success: false, error: err?.message || 'PDF export failed' };
+    }
+  }
+
+  // Browser fallback when running outside Electron
+  return printBill(bill, fallbackPrintFmt, pharmacyName, ownerName);
+};
+
 export const testPrintThermalReceipt = async (
   format: '58MM' | '80MM' | 'A4' = '80MM',
   liveBill?: Bill

@@ -46,6 +46,24 @@ export class BillingService {
   }
 
   /**
+   * Get signed public PDF download URL for sharing bill via WhatsApp (supports A4, 80MM, 58MM)
+   */
+  static async getBillPdfLink(
+    billId: number | string,
+    format: 'A4' | '80MM' | '58MM' = 'A4'
+  ): Promise<string> {
+    const query = format !== 'A4' ? `?format=${format.toLowerCase()}` : '';
+    const response = await apiFetch(`${API_BASE_URL}/billing/${billId}/pdf-link${query}`);
+    const data = await response.json();
+
+    if (!response.ok || !data?.data?.pdfUrl) {
+      throw new Error(data?.message || 'Failed to generate invoice PDF link');
+    }
+
+    return data.data.pdfUrl as string;
+  }
+
+  /**
    * Create a new bill (with offline resilience and auto-queue)
    */
   static async createBill(billData: any): Promise<Bill> {

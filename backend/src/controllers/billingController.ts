@@ -4,6 +4,13 @@ import { ApiError } from '../middleware/errorHandler';
 import { liveScanService } from '../services/liveScanService';
 import { getIo } from '../socket';
 import { AuthenticatedRequest, resolveScopedPharmacyId } from '../middleware/auth';
+import pool from '../config/database';
+import {
+  generateBillInvoicePdf,
+  normalizePdfFormat,
+  signBillPdfToken,
+  verifyBillPdfToken,
+} from '../utils/invoicePdfGenerator';
 
 export class BillingController {
   
@@ -241,6 +248,94 @@ export class BillingController {
         message: 'Bill invoice message dispatched'
       });
     } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Generate a signed, unguessable public PDF link for sharing a bill on WhatsApp
+   */
+  static async getBillPdfShareLink(req: Request, res: Response, next: NextFunction) {
+    try {
+      const billId = Number(req.params.billId);
+      if (!Number.isInteger(billId) || billId <= 0) {
+        const error = new Error('Invalid billId format') as ApiError;
+        error.statusCode = 400;
+        throw error;
+      }
+
+      const authReq = req as AuthenticatedRequest;
+      const scopedPharmacyId = (authReq.user?.role || '').toUpperCase() === 'ADMIN'
+        ? undefined
+        : resolveScopedPharmacyId(authReq);
+
+      const bill = await BillingService.getBillById(billId, scopedPharmacyId);
+      const token = signBillPdfToken(bill.id, bill.pharmacyId);
+      const format = normalizePdfFormat(req.query.format);
+      const formatSuffix = format === 'A4' ? '' : `?format=${format.toLowerCase()}`;
+      const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+      const protocol = forwardedProto || req.protocol || 'https';
+      const host = req.get('host');
+      const pdfUrl = host
+        ? `${protocol}://${host}/api/billing/public/${token}/pdf${formatSuffix}`
+        : `/api/billing/public/${token}/pdf${formatSuffix}`;
+
+      res.json({
+        success: true,
+        data: { token, pdfUrl, format, billNumber: bill.billNumber }
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  /**
+   * Public token-verified endpoint serving crisp A4 PDF Tax Invoice for customers
+   */
+  static async downloadPublicBillPdf(req: Request, res: Response, next: NextFunction) {
+    try {
+      const verified = verifyBillPdfToken(String(req.params.token || ''));
+      if (!verified) {
+        return res.status(403).send('Invalid or expired invoice PDF link.');
+      }
+
+      const bill = await BillingService.getBillById(verified.billId, verified.pharmacyId);
+      let pharmacyMeta: { name?: string; address?: string; phone?: string; gstin?: string; regNo?: string } = {};
+      try {
+        const phRes = await pool.query(
+          `SELECT name, address, phone, gstin, reg_no AS "regNo" FROM pharmacies WHERE id = $1 LIMIT 1`,
+          [verified.pharmacyId]
+        );
+        if (phRes.rows.length > 0) {
+          pharmacyMeta = phRes.rows[0];
+        }
+      } catch (metaErr) {
+        console.warn('[BillingPDF] Non-fatal pharmacy metadata note:', metaErr);
+      }
+
+      const format = normalizePdfFormat(req.query.format);
+      const pdfBuffer = generateBillInvoicePdf(
+        {
+          ...bill,
+          pharmacyName: pharmacyMeta.name || 'DavaSetu Pharmacy',
+          pharmacyAddress: pharmacyMeta.address || '',
+          pharmacyPhone: pharmacyMeta.phone || '',
+          pharmacyGstin: pharmacyMeta.gstin || '',
+          pharmacyRegNo: pharmacyMeta.regNo || '',
+        },
+        format
+      );
+
+      const safeFileName = `Invoice_${String(bill.billNumber || bill.id).replace(/[^A-Za-z0-9._-]/g, '_')}_${format}.pdf`;
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', `inline; filename="${safeFileName}"`);
+      res.setHeader('Cache-Control', 'private, max-age=300');
+      res.setHeader('Content-Length', String(pdfBuffer.length));
+      return res.status(200).send(pdfBuffer);
+    } catch (error: any) {
+      if (error?.statusCode === 404) {
+        return res.status(404).send('Invoice PDF not found.');
+      }
       next(error);
     }
   }
