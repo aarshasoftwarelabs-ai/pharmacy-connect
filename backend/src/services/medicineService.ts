@@ -685,9 +685,96 @@ export class MedicineService {
   }
 
   static async deleteMedicine(id: number, pharmacyId: number) {
-    const query = `DELETE FROM medicines WHERE id = $1 AND pharmacy_id = $2 RETURNING id`;
-    const result = await pool.query(query, [id, pharmacyId]);
-    return result.rows.length > 0;
+    if (!Number.isFinite(id) || id <= 0) return false;
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      const existsRes = await client.query(
+        `SELECT id FROM medicines WHERE id = $1 AND pharmacy_id = $2`,
+        [id, pharmacyId]
+      );
+      if (existsRes.rows.length === 0) {
+        await client.query('ROLLBACK');
+        return false;
+      }
+
+      // Safely detach/cleanup dependent rows inside savepoints so optional tables or strict FKs never block delete
+      const runOptionalCleanup = async (sql: string, params: any[], fallbackAlterSqls: string[] = []) => {
+        await client.query('SAVEPOINT del_med_sp');
+        try {
+          await client.query(sql, params);
+          await client.query('RELEASE SAVEPOINT del_med_sp');
+        } catch (err: any) {
+          await client.query('ROLLBACK TO SAVEPOINT del_med_sp');
+          // Self-heal legacy NOT NULL constraints lazily without taking ACCESS EXCLUSIVE locks on normal deletes
+          if (err?.code === '23502' && fallbackAlterSqls.length > 0) {
+            await client.query('SAVEPOINT del_med_sp');
+            try {
+              for (const alterSql of fallbackAlterSqls) {
+                await client.query(alterSql);
+              }
+              await client.query(sql, params);
+              await client.query('RELEASE SAVEPOINT del_med_sp');
+              return;
+            } catch (retryErr: any) {
+              await client.query('ROLLBACK TO SAVEPOINT del_med_sp');
+              if (retryErr?.code === '42P01' || retryErr?.code === '42703') return;
+              throw retryErr;
+            }
+          }
+          // Ignore undefined table/column errors for optional modules; rethrow unexpected DB failures
+          if (err?.code !== '42P01' && err?.code !== '42703') {
+            throw err;
+          }
+        }
+      };
+
+      // Preserve bill & purchase invoice history by detaching medicine_id / batch_id links
+      await runOptionalCleanup(
+        `UPDATE purchase_items
+         SET medicine_id = NULL,
+             batch_id = CASE
+               WHEN batch_id IN (SELECT id FROM medicine_batches WHERE medicine_id = $1 AND pharmacy_id = $2)
+               THEN NULL ELSE batch_id
+             END
+         WHERE medicine_id = $1
+            OR batch_id IN (SELECT id FROM medicine_batches WHERE medicine_id = $1 AND pharmacy_id = $2)`,
+        [id, pharmacyId],
+        [
+          `ALTER TABLE purchase_items ALTER COLUMN medicine_id DROP NOT NULL`,
+          `ALTER TABLE purchase_items ALTER COLUMN batch_id DROP NOT NULL`
+        ]
+      );
+
+      await runOptionalCleanup(
+        `UPDATE bill_item_batches
+         SET batch_id = NULL
+         WHERE batch_id IN (SELECT id FROM medicine_batches WHERE medicine_id = $1 AND pharmacy_id = $2)`,
+        [id, pharmacyId],
+        [`ALTER TABLE bill_item_batches ALTER COLUMN batch_id DROP NOT NULL`]
+      );
+
+      await runOptionalCleanup(`UPDATE distributor_return_items SET medicine_id = NULL WHERE medicine_id = $1`, [id]);
+      await runOptionalCleanup(`UPDATE schedule_h1_register SET medicine_id = NULL WHERE medicine_id = $1`, [id]);
+      await runOptionalCleanup(`UPDATE schemes SET medicine_id = NULL WHERE medicine_id = $1`, [id]);
+      await runOptionalCleanup(`DELETE FROM stock_movements WHERE medicine_id = $1 AND pharmacy_id = $2`, [id, pharmacyId]);
+      await runOptionalCleanup(`DELETE FROM customer_refill_reminders WHERE medicine_id = $1`, [id]);
+      await runOptionalCleanup(`DELETE FROM medicine_batches WHERE medicine_id = $1 AND pharmacy_id = $2`, [id, pharmacyId]);
+
+      const delRes = await client.query(
+        `DELETE FROM medicines WHERE id = $1 AND pharmacy_id = $2 RETURNING id`,
+        [id, pharmacyId]
+      );
+
+      await client.query('COMMIT');
+      return delRes.rows.length > 0;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   // Bulk Import medicines and batches from Distributor CSV / Excel

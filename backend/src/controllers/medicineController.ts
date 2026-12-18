@@ -53,7 +53,11 @@ export class MedicineController {
   static async deleteMedicine(req: Request, res: Response, next: NextFunction) {
     try {
       const pharmacyId = resolveScopedPharmacyId(req as AuthenticatedRequest);
-      const medicineId = parseInt(req.params.id);
+      const medicineId = Number(req.params.id);
+      if (!Number.isInteger(medicineId) || medicineId <= 0) {
+        res.status(400).json({ success: false, message: 'Invalid medicine ID' });
+        return;
+      }
       const success = await MedicineService.deleteMedicine(medicineId, pharmacyId);
       if (!success) {
         res.status(404).json({ success: false, message: 'Medicine not found' });

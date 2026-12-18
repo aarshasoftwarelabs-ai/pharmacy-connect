@@ -6,16 +6,31 @@ export interface ApiError extends Error {
 }
 
 export const errorHandler = (
-  err: ApiError,
+  err: ApiError & { code?: string },
   _req: Request,
   res: Response,
   _next: NextFunction
 ) => {
-  const statusCode = err.statusCode || 500;
+  let statusCode = err.statusCode || 500;
+  let clientMessage = err.message || 'Something went wrong';
+
+  if (!err.statusCode && err.code) {
+    if (err.code === '23503') {
+      statusCode = 409;
+      clientMessage = 'This record is linked to existing transactions and cannot be deleted directly.';
+    } else if (err.code === '23505') {
+      statusCode = 409;
+      clientMessage = 'A record with these details already exists.';
+    } else if (err.code === '22P02') {
+      statusCode = 400;
+      clientMessage = 'Invalid request parameter format.';
+    }
+  }
+
   const safeMessage =
     statusCode >= 500 && env.NODE_ENV !== 'development'
       ? 'Internal server error'
-      : err.message || 'Something went wrong';
+      : clientMessage;
 
   const response: any = {
     success: false,

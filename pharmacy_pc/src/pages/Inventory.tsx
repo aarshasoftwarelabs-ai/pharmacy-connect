@@ -50,6 +50,8 @@ export default function Inventory() {
   const [viewBatchesMed, setViewBatchesMed] = useState<Medicine | null>(null);
   const [autoOrderConfirmMed, setAutoOrderConfirmMed] = useState<Medicine | null>(null);
   const [deleteConfirmMed, setDeleteConfirmMed] = useState<Medicine | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [generatingBarcodes, setGeneratingBarcodes] = useState(false);
   const [initializingBatches, setInitializingBatches] = useState(false);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
@@ -271,15 +273,19 @@ export default function Inventory() {
   };
 
   const handleDeleteMedicine = async () => {
-    if (!deleteConfirmMed) return;
+    if (!deleteConfirmMed || deleting) return;
+    const targetId = deleteConfirmMed.id;
     try {
-      setLoading(true);
-      await deleteMedicine(deleteConfirmMed.id);
-      await loadInitialData();
+      setDeleting(true);
+      setDeleteError(null);
+      await deleteMedicine(targetId);
+      setMedicines(prev => prev.filter(m => m.id !== targetId));
       setDeleteConfirmMed(null);
+      loadInitialData().catch(() => {});
     } catch (err: any) {
-      alert(err.message || 'Failed to delete medicine');
-      setLoading(false);
+      setDeleteError(err?.message || 'Failed to delete medicine. Please try again.');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -762,7 +768,10 @@ export default function Inventory() {
                             Manage
                           </button>
                           <button
-                            onClick={() => setDeleteConfirmMed(item)}
+                            onClick={() => {
+                              setDeleteError(null);
+                              setDeleteConfirmMed(item);
+                            }}
                             className="text-red-500 hover:text-red-700 p-1.5 transition-colors"
                             title="Delete Medicine"
                           >
@@ -891,29 +900,58 @@ export default function Inventory() {
       )}
 
       {deleteConfirmMed && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-500/75 backdrop-blur-sm transition-all" onClick={() => setDeleteConfirmMed(null)}>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-500/75 backdrop-blur-sm transition-all"
+          onClick={() => {
+            if (!deleting) {
+              setDeleteError(null);
+              setDeleteConfirmMed(null);
+            }
+          }}
+        >
           <div className="bg-white rounded-[2rem] shadow-xl max-w-sm w-full overflow-hidden" onClick={e => e.stopPropagation()}>
             <div className="p-6 text-center">
               <div className="mx-auto flex items-center justify-center w-12 h-12 rounded-full bg-red-100 text-red-600 mb-4">
                 <Trash2 className="w-6 h-6" />
               </div>
               <h3 className="text-xl font-bold text-slate-900 mb-2">Delete Medicine?</h3>
-              <p className="text-sm text-slate-500 mb-6">
+              <p className="text-sm text-slate-500 mb-5">
                 Are you sure you want to delete <span className="font-semibold text-slate-800">{deleteConfirmMed.name}</span> from your inventory? This action cannot be undone.
               </p>
-              
+
+              {deleteError && (
+                <div className="mb-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-left text-xs font-medium text-red-700">
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-red-600" />
+                  <span>{deleteError}</span>
+                </div>
+              )}
+
               <div className="flex gap-3">
-                <button 
-                  onClick={() => setDeleteConfirmMed(null)}
-                  className="flex-1 px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg font-medium hover:bg-slate-50 transition-colors"
+                <button
+                  type="button"
+                  disabled={deleting}
+                  onClick={() => {
+                    setDeleteError(null);
+                    setDeleteConfirmMed(null);
+                  }}
+                  className="flex-1 px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg font-medium hover:bg-slate-50 transition-colors disabled:opacity-50"
                 >
                   Cancel
                 </button>
-                <button 
+                <button
+                  type="button"
+                  disabled={deleting}
                   onClick={handleDeleteMedicine}
-                  className="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg font-medium hover:bg-red-700 transition-colors shadow-sm"
+                  className="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg font-medium hover:bg-red-700 transition-colors shadow-sm disabled:opacity-60 inline-flex items-center justify-center gap-2"
                 >
-                  Delete
+                  {deleting ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" />
+                      <span>Deleting...</span>
+                    </>
+                  ) : (
+                    <span>Delete</span>
+                  )}
                 </button>
               </div>
             </div>

@@ -193,10 +193,14 @@ export class BatchController {
   }
 
   static async deleteBatch(req: AuthenticatedRequest, res: Response) {
+    const batchId = Number(req.params.id);
+    if (!Number.isInteger(batchId) || batchId <= 0) {
+      return res.status(400).json({ success: false, message: 'Invalid batch ID' });
+    }
+
     const client = await pool.connect();
     try {
       const pharmacyId = req.user!.pharmacyId;
-      const batchId = parseInt(req.params.id);
 
       await client.query('BEGIN');
 
@@ -207,6 +211,43 @@ export class BatchController {
       }
 
       const medicineId = batchRes.rows[0].medicine_id;
+
+      // Preserve bill and purchase invoice history before removing batch
+      const runBatchCleanup = async (sql: string, params: any[], fallbackAlterSql?: string) => {
+        await client.query('SAVEPOINT del_batch_sp');
+        try {
+          await client.query(sql, params);
+          await client.query('RELEASE SAVEPOINT del_batch_sp');
+        } catch (err: any) {
+          await client.query('ROLLBACK TO SAVEPOINT del_batch_sp');
+          if (err?.code === '23502' && fallbackAlterSql) {
+            await client.query('SAVEPOINT del_batch_sp');
+            try {
+              await client.query(fallbackAlterSql);
+              await client.query(sql, params);
+              await client.query('RELEASE SAVEPOINT del_batch_sp');
+              return;
+            } catch (retryErr: any) {
+              await client.query('ROLLBACK TO SAVEPOINT del_batch_sp');
+              if (retryErr?.code === '42P01' || retryErr?.code === '42703') return;
+              throw retryErr;
+            }
+          }
+          if (err?.code !== '42P01' && err?.code !== '42703') throw err;
+        }
+      };
+
+      await runBatchCleanup(
+        `UPDATE purchase_items SET batch_id = NULL WHERE batch_id = $1`,
+        [batchId],
+        `ALTER TABLE purchase_items ALTER COLUMN batch_id DROP NOT NULL`
+      );
+      await runBatchCleanup(
+        `UPDATE bill_item_batches SET batch_id = NULL WHERE batch_id = $1`,
+        [batchId],
+        `ALTER TABLE bill_item_batches ALTER COLUMN batch_id DROP NOT NULL`
+      );
+      await runBatchCleanup(`DELETE FROM stock_movements WHERE batch_id = $1 AND pharmacy_id = $2`, [batchId, pharmacyId]);
 
       await client.query('DELETE FROM medicine_batches WHERE id = $1 AND pharmacy_id = $2', [batchId, pharmacyId]);
 

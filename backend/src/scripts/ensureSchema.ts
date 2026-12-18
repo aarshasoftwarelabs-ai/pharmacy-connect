@@ -559,6 +559,67 @@ export const ensureSchema = async () => {
       console.warn('⚠️ GST filing history schema note:', gstHistErr);
     }
 
+    // 10. Safe Delete Integrity: Relax restrictive FK constraints so medicines/batches can be deleted cleanly without losing invoice history
+    try {
+      await pool.query(`
+        DO $$
+        DECLARE r RECORD;
+        BEGIN
+          IF to_regclass('public.purchase_items') IS NOT NULL THEN
+            ALTER TABLE purchase_items ALTER COLUMN medicine_id DROP NOT NULL;
+            ALTER TABLE purchase_items ALTER COLUMN batch_id DROP NOT NULL;
+            FOR r IN
+              SELECT conname FROM pg_constraint
+              WHERE conrelid = 'public.purchase_items'::regclass AND contype = 'f'
+                AND confrelid IN ('public.medicines'::regclass, 'public.medicine_batches'::regclass)
+            LOOP
+              EXECUTE format('ALTER TABLE purchase_items DROP CONSTRAINT %I', r.conname);
+            END LOOP;
+            IF to_regclass('public.medicines') IS NOT NULL THEN
+              ALTER TABLE purchase_items ADD CONSTRAINT purchase_items_medicine_id_fkey
+                FOREIGN KEY (medicine_id) REFERENCES medicines(id) ON DELETE SET NULL;
+            END IF;
+            IF to_regclass('public.medicine_batches') IS NOT NULL THEN
+              ALTER TABLE purchase_items ADD CONSTRAINT purchase_items_batch_id_fkey
+                FOREIGN KEY (batch_id) REFERENCES medicine_batches(id) ON DELETE SET NULL;
+            END IF;
+          END IF;
+
+          IF to_regclass('public.bill_item_batches') IS NOT NULL THEN
+            ALTER TABLE bill_item_batches ALTER COLUMN batch_id DROP NOT NULL;
+            FOR r IN
+              SELECT conname FROM pg_constraint
+              WHERE conrelid = 'public.bill_item_batches'::regclass AND contype = 'f'
+                AND confrelid = 'public.medicine_batches'::regclass
+            LOOP
+              EXECUTE format('ALTER TABLE bill_item_batches DROP CONSTRAINT %I', r.conname);
+            END LOOP;
+            IF to_regclass('public.medicine_batches') IS NOT NULL THEN
+              ALTER TABLE bill_item_batches ADD CONSTRAINT bill_item_batches_batch_id_fkey
+                FOREIGN KEY (batch_id) REFERENCES medicine_batches(id) ON DELETE SET NULL;
+            END IF;
+          END IF;
+
+          IF to_regclass('public.schemes') IS NOT NULL THEN
+            FOR r IN
+              SELECT conname FROM pg_constraint
+              WHERE conrelid = 'public.schemes'::regclass AND contype = 'f'
+                AND confrelid = 'public.medicines'::regclass
+            LOOP
+              EXECUTE format('ALTER TABLE schemes DROP CONSTRAINT %I', r.conname);
+            END LOOP;
+            IF to_regclass('public.medicines') IS NOT NULL THEN
+              ALTER TABLE schemes ADD CONSTRAINT schemes_medicine_id_fkey
+                FOREIGN KEY (medicine_id) REFERENCES medicines(id) ON DELETE SET NULL;
+            END IF;
+          END IF;
+        END $$;
+      `);
+      console.log('✅ Foreign-key delete constraints verified (ON DELETE SET NULL).');
+    } catch (fkErr) {
+      console.warn('⚠️ FK delete-safety note:', fkErr);
+    }
+
     console.log('✅ Database schema verified and updated successfully.');
   } catch (error) {
     console.error('⚠️ Note during schema check:', error);
