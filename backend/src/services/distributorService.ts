@@ -246,14 +246,16 @@ export class DistributorService {
           COALESCE(NULLIF(TRIM(d.whatsapp_number), ''), NULLIF(TRIM(s.mobile), ''), NULLIF(TRIM(s.alternate_phone), '')) as "distributorPhone",
           p.invoice_number as "lastInvoiceNumber"
         FROM purchase_items pi
-        JOIN purchases p ON pi.purchase_id = p.id
+        JOIN purchase_invoices p ON pi.purchase_invoice_id = p.id
         JOIN suppliers s ON p.supplier_id = s.id
+        LEFT JOIN medicines med ON pi.medicine_id = med.id
         LEFT JOIN distributors d ON d.pharmacy_id = $1 AND LOWER(TRIM(d.name)) = LOWER(TRIM(s.supplier_name))
         WHERE p.pharmacy_id = $1
           AND (
             pi.medicine_id = m.id
             OR (mb.id IS NOT NULL AND pi.batch_id = mb.id)
-            OR LOWER(TRIM(pi.medicine_name)) = LOWER(TRIM(m.name))
+            OR (mb.batch_number IS NOT NULL AND UPPER(TRIM(COALESCE(pi.batch_number, ''))) = UPPER(TRIM(mb.batch_number)))
+            OR LOWER(TRIM(COALESCE(med.name, ''))) = LOWER(TRIM(m.name))
           )
         ORDER BY
           CASE
