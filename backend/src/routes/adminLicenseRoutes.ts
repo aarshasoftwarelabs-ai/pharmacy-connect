@@ -164,9 +164,9 @@ function renderPortalPage(options: {
       -webkit-font-smoothing: antialiased;
     }
     .page {
-      max-width: 1100px;
+      max-width: 1160px;
       margin: 0 auto;
-      padding: 20px 16px 56px;
+      padding: 18px 20px 56px;
     }
     .hero {
       background: linear-gradient(125deg, #059669 0%, #0d9488 58%, #0f766e 100%);
@@ -234,13 +234,11 @@ function renderPortalPage(options: {
       margin-top: 2px;
     }
     .layout {
-      display: grid;
-      grid-template-columns: 7fr 5fr;
-      gap: 18px;
-      align-items: start;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
     }
     @media (max-width: 900px) {
-      .layout { grid-template-columns: 1fr; }
       .kpi-grid { grid-template-columns: repeat(2, 1fr); width: 100%; }
     }
     .card {
@@ -261,15 +259,18 @@ function renderPortalPage(options: {
     .row-2 {
       display: grid;
       grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .row-4 {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
       gap: 12px;
     }
-    .row-3 {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: 10px;
+    @media (max-width: 900px) {
+      .row-4 { grid-template-columns: repeat(2, 1fr); }
     }
     @media (max-width: 600px) {
-      .row-2, .row-3 { grid-template-columns: 1fr; }
+      .row-2, .row-4 { grid-template-columns: 1fr; }
     }
     label.field-lbl {
       display: block;
@@ -389,11 +390,14 @@ function renderPortalPage(options: {
     .st-expired { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
     .plan-grid {
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
-      gap: 9px;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 10px;
       margin-bottom: 14px;
     }
-    @media (max-width: 560px) {
+    @media (max-width: 1020px) {
+      .plan-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    }
+    @media (max-width: 640px) {
       .plan-grid { grid-template-columns: 1fr; }
     }
     .plan-card {
@@ -433,6 +437,8 @@ function renderPortalPage(options: {
       background: #ecfdf5;
       color: #047857;
       border: 1px solid #a7f3d0;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     .plan-card.active .plan-tag {
       background: #059669;
@@ -525,6 +531,76 @@ function renderPortalPage(options: {
       color: #64748b;
       margin-top: 2px;
     }
+    .dir-toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+    .filter-pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .filter-pill {
+      padding: 6px 11px;
+      border-radius: 999px;
+      border: 1px solid #e2e8f0;
+      background: #ffffff;
+      color: #475569;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .filter-pill.active {
+      background: #059669;
+      color: #ffffff;
+      border-color: #059669;
+    }
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      border: 1px solid #e2e8f0;
+      border-radius: 14px;
+    }
+    table.dir-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      text-align: left;
+    }
+    table.dir-table th {
+      background: #f8fafc;
+      color: #475569;
+      font-size: 11px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.4px;
+      padding: 10px 12px;
+      border-bottom: 1px solid #e2e8f0;
+      white-space: nowrap;
+    }
+    table.dir-table td {
+      padding: 11px 12px;
+      border-bottom: 1px solid #f1f5f9;
+      vertical-align: middle;
+    }
+    table.dir-table tbody tr:last-child td { border-bottom: none; }
+    table.dir-table tbody tr:hover { background: #f0fdf4; }
+    .btn-select-row {
+      padding: 6px 12px;
+      border-radius: 9px;
+      border: 1px solid #a7f3d0;
+      background: #ecfdf5;
+      color: #047857;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn-select-row:hover { background: #059669; color: #ffffff; border-color: #059669; }
     .empty-box {
       border: 1px dashed #cbd5e1;
       border-radius: 14px;
@@ -748,10 +824,10 @@ function renderPortalPage(options: {
           <select id="planSelect" name="plan" class="sr-only-select">${planSelectOptions}</select>
           <div class="plan-grid" id="planGrid"></div>
 
-          <div class="row-3">
+          <div class="row-4">
             <div>
               <label class="field-lbl" for="durationMonths">Months (Override)</label>
-              <input id="durationMonths" name="durationMonths" type="number" min="1" max="120" value="${escapeHtml(durationMonths)}" placeholder="Default for plan" />
+              <input id="durationMonths" name="durationMonths" type="number" min="1" max="120" value="${escapeHtml(durationMonths)}" placeholder="Default" />
             </div>
             <div>
               <label class="field-lbl" for="amountPaid">Amount INR</label>
@@ -761,11 +837,10 @@ function renderPortalPage(options: {
               <label class="field-lbl" for="paymentReference">UPI / Cash / Bank Ref</label>
               <input id="paymentReference" name="paymentReference" type="text" maxlength="120" value="${escapeHtml(paymentReference)}" placeholder="e.g. UPI-43290188" />
             </div>
-          </div>
-
-          <div style="margin-top:10px;">
-            <label class="field-lbl" for="referredBy">Partner / CA Referral Note (Optional)</label>
-            <input id="referredBy" name="referredBy" type="text" maxlength="100" value="${escapeHtml(referredBy)}" placeholder="e.g. CA Patel (10% Commission)" />
+            <div>
+              <label class="field-lbl" for="referredBy">Partner / CA Note (Optional)</label>
+              <input id="referredBy" name="referredBy" type="text" maxlength="100" value="${escapeHtml(referredBy)}" placeholder="e.g. CA Patel (10%)" />
+            </div>
           </div>
 
           <button id="submitBtn" type="submit" class="btn-primary"${adminConfigured ? '' : ' disabled'}>
@@ -774,12 +849,12 @@ function renderPortalPage(options: {
         </form>
       </div>
 
-      <!-- Right: Store Directory & Recent Activations -->
+      <!-- Bottom Full-Width Section: Store Directory & Recent Activations -->
       <div class="card">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:10px;">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;">
           <div>
-            <div style="font-size:15px;font-weight:800;">Live Store Directory</div>
-            <div style="font-size:12px;color:#64748b;">Enter Admin Key & load stores to pick with 1 click</div>
+            <div style="font-size:16px;font-weight:800;">Live Store Directory &amp; Activations</div>
+            <div style="font-size:12px;color:#64748b;">Search any pharmacy, check expiry status, or click Select to fill Store ID above</div>
           </div>
           <button type="button" id="loadDirectoryBtn" class="btn-outline">Load Stores</button>
         </div>
@@ -790,16 +865,27 @@ function renderPortalPage(options: {
         </div>
 
         <div id="storesPane">
-          <input id="storeSearchInput" type="text" placeholder="Search store name, ID, city, or phone..." />
-          <div id="storeDirList" class="dir-list">
+          <div class="dir-toolbar">
+            <div class="filter-pills" id="statusFilterGroup">
+              <button type="button" class="filter-pill active" data-status-filter="ALL">All Stores</button>
+              <button type="button" class="filter-pill" data-status-filter="ACTIVE">Active</button>
+              <button type="button" class="filter-pill" data-status-filter="TRIAL">Trial</button>
+              <button type="button" class="filter-pill" data-status-filter="EXPIRING">Expiring / Grace</button>
+              <button type="button" class="filter-pill" data-status-filter="EXPIRED">Expired</button>
+            </div>
+            <div style="min-width:260px;flex:1;max-width:360px;">
+              <input id="storeSearchInput" name="storeDirectoryFilter" type="search" autocomplete="off" placeholder="Search store name, ID, city, or phone..." />
+            </div>
+          </div>
+          <div id="storeDirList">
             <div class="empty-box">
-              Enter your <strong>ADMIN_ACCESS_KEY</strong> and click <strong>Load Stores</strong> to see live pharmacies, trials, expiring accounts & recent payments.
+              Enter your <strong>ADMIN_ACCESS_KEY</strong> above and click <strong>Load Stores</strong> to view all pharmacies &amp; expiry status.
             </div>
           </div>
         </div>
 
         <div id="paymentsPane" class="hidden">
-          <div id="paymentsDirList" class="dir-list">
+          <div id="paymentsDirList">
             <div class="empty-box">Click <strong>Load Stores</strong> to view recent license activations.</div>
           </div>
         </div>
@@ -870,6 +956,7 @@ function renderPortalPage(options: {
 
       const loadDirectoryBtn = document.getElementById('loadDirectoryBtn');
       const storeSearchEl = document.getElementById('storeSearchInput');
+      const statusFilterGroup = document.getElementById('statusFilterGroup');
       const storeDirList = document.getElementById('storeDirList');
       const paymentsDirList = document.getElementById('paymentsDirList');
       const tabStoresBtn = document.getElementById('tabStores');
@@ -885,6 +972,7 @@ function renderPortalPage(options: {
       const waCopiedNote = document.getElementById('waCopiedNote');
 
       let selectedPlan = BOOT.selectedPlan || 'YEARLY';
+      let selectedStatusFilter = 'ALL';
       let cachedStores = [];
       let cachedPayments = [];
       let lastPopupData = null;
@@ -951,14 +1039,23 @@ function renderPortalPage(options: {
         previewStoreMeta.textContent = infoParts.join(' • ');
         previewStatusBadge.textContent = store.status;
         previewStatusBadge.className = 'status-pill ' + statusClass(store.status);
-        lockStoreBtn.classList.remove('hidden');
+        if (store.canBill) {
+          lockStoreBtn.classList.remove('hidden');
+        } else {
+          lockStoreBtn.classList.add('hidden');
+        }
       }
 
       function renderDirectory() {
         const q = (storeSearchEl.value || '').trim().toLowerCase();
         const filtered = cachedStores.filter(function (s) {
+          const matchesFilter = selectedStatusFilter === 'ALL'
+            || (selectedStatusFilter === 'EXPIRING' ? (s.status === 'EXPIRING_SOON' || s.status === 'GRACE_PERIOD') : s.status === selectedStatusFilter);
+          if (!matchesFilter) return false;
+          if (!q) return true;
           return String(s.id).includes(q)
             || (s.name || '').toLowerCase().includes(q)
+            || (s.ownerName || '').toLowerCase().includes(q)
             || (s.phone || '').toLowerCase().includes(q)
             || (s.state || '').toLowerCase().includes(q);
         });
@@ -967,19 +1064,25 @@ function renderPortalPage(options: {
           return;
         }
         if (!filtered.length) {
-          storeDirList.innerHTML = '<div class="empty-box">No pharmacies match "' + escapeText(q) + '".</div>';
+          storeDirList.innerHTML = '<div class="empty-box">No pharmacies match your search/filter.</div>';
           return;
         }
-        storeDirList.innerHTML = filtered.map(function (s) {
+        const rows = filtered.map(function (s) {
           const daysInfo = s.planType === 'LIFETIME' ? 'Lifetime' : (s.daysRemaining + 'd left');
-          return '<button type="button" class="dir-item" data-pick-id="' + s.id + '">'
-            + '<div style="min-width:0;">'
-            + '<div class="dir-name">#' + s.id + ' &bull; ' + escapeText(s.name) + '</div>'
-            + '<div class="dir-sub">' + escapeText([s.phone, s.planName, daysInfo].filter(Boolean).join(' • ')) + '</div>'
-            + '</div>'
-            + '<span class="status-pill ' + statusClass(s.status) + '">' + escapeText(s.status) + '</span>'
-            + '</button>';
+          const subLine = [s.ownerName, s.state || s.address].filter(Boolean).join(' • ');
+          return '<tr>'
+            + '<td><span class="store-id-pill">#' + s.id + '</span></td>'
+            + '<td><div class="dir-name">' + escapeText(s.name) + '</div>' + (subLine ? '<div class="dir-sub">' + escapeText(subLine) + '</div>' : '') + '</td>'
+            + '<td>' + escapeText(s.phone || '--') + '</td>'
+            + '<td>' + escapeText(s.planName) + '</td>'
+            + '<td><div>' + escapeText(s.validTill || '--') + '</div><div class="dir-sub">' + escapeText(daysInfo) + '</div></td>'
+            + '<td><span class="status-pill ' + statusClass(s.status) + '">' + escapeText(s.status) + '</span></td>'
+            + '<td style="text-align:right;"><button type="button" class="btn-select-row" data-pick-id="' + s.id + '">Select</button></td>'
+            + '</tr>';
         }).join('');
+        storeDirList.innerHTML = '<div class="table-wrap"><table class="dir-table">'
+          + '<thead><tr><th>ID</th><th>Pharmacy &amp; Owner</th><th>Phone</th><th>Current Plan</th><th>Validity</th><th>Status</th><th style="text-align:right;">Action</th></tr></thead>'
+          + '<tbody>' + rows + '</tbody></table></div>';
       }
 
       function renderPayments() {
@@ -987,17 +1090,21 @@ function renderPortalPage(options: {
           paymentsDirList.innerHTML = '<div class="empty-box">No recent license transactions recorded yet.</div>';
           return;
         }
-        paymentsDirList.innerHTML = cachedPayments.map(function (p) {
+        const rows = cachedPayments.map(function (p) {
           const dt = (p.paidAt || p.createdAt || '').toString().split('T')[0];
-          const ref = p.transactionId || p.receiptNumber || p.paymentMethod || '';
-          return '<div class="dir-item" style="cursor:default;">'
-            + '<div style="min-width:0;">'
-            + '<div class="dir-name">#' + escapeText(p.pharmacyId) + ' &bull; ' + escapeText(p.pharmacyName || 'Pharmacy') + '</div>'
-            + '<div class="dir-sub">' + escapeText([p.planType, ref, dt].filter(Boolean).join(' • ')) + '</div>'
-            + '</div>'
-            + '<span class="status-pill st-active">Rs. ' + Number(p.amount || 0).toLocaleString('en-IN') + '</span>'
-            + '</div>';
+          const ref = p.transactionId || p.receiptNumber || p.paymentMethod || '--';
+          return '<tr>'
+            + '<td><span class="store-id-pill">#' + escapeText(p.pharmacyId) + '</span></td>'
+            + '<td><div class="dir-name">' + escapeText(p.pharmacyName || 'Pharmacy') + '</div></td>'
+            + '<td>' + escapeText(p.planType || '--') + '</td>'
+            + '<td><span class="status-pill st-active">Rs. ' + Number(p.amount || 0).toLocaleString('en-IN') + '</span></td>'
+            + '<td>' + escapeText(ref) + (p.agentNote ? '<div class="dir-sub">' + escapeText(p.agentNote) + '</div>' : '') + '</td>'
+            + '<td>' + escapeText(dt || '--') + '</td>'
+            + '</tr>';
         }).join('');
+        paymentsDirList.innerHTML = '<div class="table-wrap"><table class="dir-table">'
+          + '<thead><tr><th>ID</th><th>Pharmacy</th><th>Plan</th><th>Amount</th><th>Reference / Note</th><th>Date</th></tr></thead>'
+          + '<tbody>' + rows + '</tbody></table></div>';
       }
 
       async function loadOverview(silent) {
@@ -1118,6 +1225,17 @@ function renderPortalPage(options: {
         pharmacyIdEl.value = String(id);
         const found = cachedStores.find(function (s) { return s.id === id; });
         if (found) setPreviewStore(found);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+
+      statusFilterGroup.addEventListener('click', function (e) {
+        const pill = e.target.closest('[data-status-filter]');
+        if (!pill) return;
+        selectedStatusFilter = pill.getAttribute('data-status-filter') || 'ALL';
+        statusFilterGroup.querySelectorAll('.filter-pill').forEach(function (el) {
+          el.classList.toggle('active', el === pill);
+        });
+        renderDirectory();
       });
 
       storeSearchEl.addEventListener('input', renderDirectory);
