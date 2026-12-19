@@ -376,4 +376,117 @@ export class PharmacyService {
     pharmacy.ownerName = data.ownerName;
     return pharmacy;
   }
+
+  /**
+   * Super-admin overview of all retail stores with computed license status & KPI counts.
+   */
+  static async getAdminStoresOverview() {
+    const query = `
+      SELECT p.id, p.owner_id AS "ownerId", p.name, p.address, p.phone, p.state,
+             p.plan_type AS "planType", p.trial_start_date AS "trialStartDate",
+             p.subscription_end_date AS "subscriptionEndDate",
+             p.created_at AS "createdAt", p.updated_at AS "updatedAt",
+             u.name AS "ownerName"
+      FROM pharmacies p
+      LEFT JOIN users u ON p.owner_id = u.id
+      WHERE p.business_type = 'RETAIL' OR p.business_type IS NULL
+      ORDER BY p.id DESC
+    `;
+    const result = await pool.query(query);
+    let paidStores = 0;
+    let trialStores = 0;
+    let expiringOrGrace = 0;
+    let expiredStores = 0;
+
+    const stores = result.rows.map((row: PharmacyProfile) => {
+      const summary = PharmacyService.computeSubscriptionSummary(row);
+      if (row.planType && row.planType !== 'FREE_TRIAL') {
+        paidStores += 1;
+      } else {
+        trialStores += 1;
+      }
+      if (summary.status === 'EXPIRING_SOON' || summary.status === 'GRACE_PERIOD') {
+        expiringOrGrace += 1;
+      }
+      if (summary.status === 'EXPIRED') {
+        expiredStores += 1;
+      }
+      return {
+        id: row.id,
+        name: row.name,
+        ownerName: row.ownerName || '',
+        phone: row.phone || '',
+        address: row.address || '',
+        state: row.state || '',
+        planType: summary.planType,
+        planName: summary.planName,
+        status: summary.status,
+        canBill: summary.canBill,
+        daysRemaining: summary.daysRemaining,
+        validTill: summary.subscriptionEndDate ? summary.subscriptionEndDate.split('T')[0] : (summary.planType === 'LIFETIME' ? 'Lifetime' : ''),
+      };
+    });
+
+    return {
+      stats: {
+        totalStores: stores.length,
+        paidStores,
+        trialStores,
+        expiringOrGrace,
+        expiredStores,
+      },
+      stores,
+    };
+  }
+
+  /**
+   * Recent license activations / payment records across stores for the Super Admin portal.
+   */
+  static async getRecentSubscriptionPayments(limit = 12): Promise<any[]> {
+    try {
+      const query = `
+        SELECT sp.id, sp.pharmacy_id AS "pharmacyId", p.name AS "pharmacyName",
+               sp.amount, sp.currency, sp.payment_method AS "paymentMethod",
+               sp.payment_status AS "paymentStatus", sp.transaction_id AS "transactionId",
+               sp.receipt_number AS "receiptNumber", sp.agent_note AS "agentNote",
+               sp.plan_type AS "planType", sp.duration_months AS "durationMonths",
+               sp.billing_end_date AS "billingEndDate", sp.paid_at AS "paidAt",
+               sp.created_at AS "createdAt"
+        FROM subscription_payments sp
+        LEFT JOIN pharmacies p ON sp.pharmacy_id = p.id
+        ORDER BY sp.id DESC
+        LIMIT $1
+      `;
+      const result = await pool.query(query, [limit]);
+      return result.rows;
+    } catch (err) {
+      console.error('Error fetching recent subscription payments:', err);
+      return [];
+    }
+  }
+
+  /**
+   * Immediately puts a store into EXPIRED (Read-Only) state if an activation needs to be paused/revoked.
+   */
+  static async lockStoreLicense(pharmacyId: number): Promise<{ pharmacy: PharmacyProfile; summary: SubscriptionSummary } | null> {
+    const expiredEndDate = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
+    const result = await pool.query(
+      `UPDATE pharmacies
+       SET plan_type = 'FREE_TRIAL',
+           subscription_end_date = $2,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $1
+       RETURNING id, owner_id AS "ownerId", name, address, phone,
+                 plan_type AS "planType", trial_start_date AS "trialStartDate",
+                 subscription_end_date AS "subscriptionEndDate",
+                 created_at AS "createdAt", updated_at AS "updatedAt"`,
+      [pharmacyId, expiredEndDate]
+    );
+    if (result.rows.length === 0) return null;
+    const pharmacy = result.rows[0] as PharmacyProfile;
+    return {
+      pharmacy,
+      summary: PharmacyService.computeSubscriptionSummary(pharmacy),
+    };
+  }
 }

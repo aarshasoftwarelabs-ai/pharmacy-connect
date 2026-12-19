@@ -4,7 +4,7 @@ import Sidebar from '../components/layout/Sidebar';
 import Header from '../components/layout/Header';
 import MobileBottomNav from '../components/layout/MobileBottomNav';
 import { PharmacyService, PharmacyProfile, SubscriptionSummary } from '../services/pharmacyService';
-import { Lock, Sparkles, Bell, X, Smartphone, AlertTriangle, ShieldAlert } from 'lucide-react';
+import { Lock, Sparkles, Bell, X, Smartphone, AlertTriangle, ShieldAlert, RefreshCw } from 'lucide-react';
 import { io } from 'socket.io-client';
 import { getPharmacyId } from '../config/development';
 import NewOrderRingModal, { RingAlertData } from '../components/layout/NewOrderRingModal';
@@ -38,6 +38,7 @@ export default function DashboardLayout() {
   const [notification, setNotification] = useState<{title: string, message: string} | null>(null);
   const [ringAlert, setRingAlert] = useState<RingAlertData | null>(null);
   const [licenseModalInfo, setLicenseModalInfo] = useState<{ featureName?: string; message?: string } | null>(null);
+  const [refreshingLicense, setRefreshingLicense] = useState(false);
   const navigate = useNavigate();
 
   const getActualPharmacyId = () => {
@@ -49,6 +50,27 @@ export default function DashboardLayout() {
       }
     } catch (e) {}
     return getPharmacyId();
+  };
+
+  const handleRefreshLicense = async () => {
+    const pharmId = getActualPharmacyId();
+    if (!pharmId) return;
+    setRefreshingLicense(true);
+    try {
+      const [data, subStatus] = await Promise.all([
+        PharmacyService.getPharmacyProfile(pharmId),
+        PharmacyService.getSubscriptionStatus(pharmId),
+      ]);
+      setProfile(data);
+      if (subStatus) setSubscriptionStatus(subStatus);
+      if (subStatus?.canBill) {
+        setLicenseModalInfo(null);
+      }
+    } catch (error) {
+      console.error('Failed to refresh license status', error);
+    } finally {
+      setRefreshingLicense(false);
+    }
   };
 
   useEffect(() => {
@@ -284,6 +306,14 @@ export default function DashboardLayout() {
                     <Sparkles className="w-5 h-5 mr-2" />
                     Upgrade for PC Access
                   </button>
+                  <button
+                    onClick={handleRefreshLicense}
+                    disabled={refreshingLicense}
+                    className="bg-white border border-slate-300 text-slate-700 px-6 py-3.5 rounded-xl font-bold hover:bg-slate-50 transition-all flex items-center justify-center disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-4 h-4 mr-2 ${refreshingLicense ? 'animate-spin' : ''}`} />
+                    {refreshingLicense ? 'Syncing...' : 'Refresh License Status'}
+                  </button>
                 </div>
               </div>
             ) : (
@@ -324,17 +354,30 @@ export default function DashboardLayout() {
                         </p>
                       </div>
                     </div>
-                    <button
-                      onClick={() => navigate('/settings')}
-                      className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shadow-sm transition-colors flex items-center gap-1.5 self-start sm:self-center ${
-                        isLicenseExpired
-                          ? 'bg-red-600 hover:bg-red-700 text-white'
-                          : 'bg-amber-600 hover:bg-amber-700 text-white'
-                      }`}
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      {isLicenseExpired ? 'Renew Plan' : 'Manage Plan'}
-                    </button>
+                    <div className="flex items-center gap-2 self-start sm:self-center">
+                      <span className="px-2.5 py-1.5 rounded-xl bg-white/80 border border-slate-200 text-xs font-extrabold text-slate-700 whitespace-nowrap">
+                        Store ID #{getActualPharmacyId() || '--'}
+                      </span>
+                      <button
+                        onClick={handleRefreshLicense}
+                        disabled={refreshingLicense}
+                        className="px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 transition-colors flex items-center gap-1.5 disabled:opacity-60"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${refreshingLicense ? 'animate-spin' : ''}`} />
+                        {refreshingLicense ? 'Syncing...' : 'Refresh License Status'}
+                      </button>
+                      <button
+                        onClick={() => navigate('/settings')}
+                        className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap shadow-sm transition-colors flex items-center gap-1.5 ${
+                          isLicenseExpired
+                            ? 'bg-red-600 hover:bg-red-700 text-white'
+                            : 'bg-amber-600 hover:bg-amber-700 text-white'
+                        }`}
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                        {isLicenseExpired ? 'Renew Plan' : 'Manage Plan'}
+                      </button>
+                    </div>
                   </div>
                 )}
                 <Outlet context={{ profile, subscriptionStatus, isTrialExpired, isLicenseExpired, canBill, requestUpgrade }} />
@@ -403,23 +446,36 @@ export default function DashboardLayout() {
               {licenseModalInfo.message ||
                 `${licenseModalInfo.featureName || 'This action'} is locked because your trial & grace period have expired. You can still view past bills, reports, stock, settle Udhar & process returns.`}
             </p>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                onClick={() => setLicenseModalInfo(null)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100"
-              >
-                Close
-              </button>
-              <button
-                onClick={() => {
-                  setLicenseModalInfo(null);
-                  navigate('/settings');
-                }}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-pharmacy-600 hover:bg-pharmacy-700 text-white flex items-center gap-1.5"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                Renew / Upgrade Plan
-              </button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="px-2.5 py-1.5 rounded-lg bg-slate-100 border border-slate-200 text-xs font-extrabold text-slate-700">
+                Store ID #{getActualPharmacyId() || '--'}
+              </span>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  onClick={() => setLicenseModalInfo(null)}
+                  className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100"
+                >
+                  Close
+                </button>
+                <button
+                  onClick={handleRefreshLicense}
+                  disabled={refreshingLicense}
+                  className="px-3.5 py-2 rounded-xl text-xs font-bold bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 flex items-center gap-1.5 disabled:opacity-60"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${refreshingLicense ? 'animate-spin' : ''}`} />
+                  {refreshingLicense ? 'Syncing...' : 'Refresh License Status'}
+                </button>
+                <button
+                  onClick={() => {
+                    setLicenseModalInfo(null);
+                    navigate('/settings');
+                  }}
+                  className="px-4 py-2 rounded-xl text-xs font-bold bg-pharmacy-600 hover:bg-pharmacy-700 text-white flex items-center gap-1.5"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  Renew / Upgrade Plan
+                </button>
+              </div>
             </div>
           </div>
         </div>

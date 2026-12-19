@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react';
 import { PharmacyService, SubscriptionSummary } from '../services/pharmacyService';
-import { PaymentService } from '../services/paymentService';
 import { BillingService } from '../services/billingService';
 import { testPrintThermalReceipt } from '../utils/printUtils';
+import { openExternalLink } from '../utils/whatsappUtils';
 import { getPharmacyId } from '../config/development';
 import { 
   Bell, 
@@ -12,7 +12,6 @@ import {
   Volume2,
   CheckCircle2,
   Crown,
-  CreditCard,
   Sparkles,
   Check,
   Coffee,
@@ -22,10 +21,14 @@ import {
   Zap,
   RefreshCw,
   MessageSquare,
+  MessageCircle,
   History,
   Receipt,
   ChevronDown,
-  FileText
+  FileText,
+  Copy,
+  KeyRound,
+  X
 } from 'lucide-react';
 
 import StaffManagement from '../components/settings/StaffManagement';
@@ -201,6 +204,10 @@ export default function Settings() {
   const [profile, setProfile] = useState<any>(null);
   const [subSummary, setSubSummary] = useState<SubscriptionSummary | null>(null);
   const [showCompareTable, setShowCompareTable] = useState<boolean>(false);
+  const [activationModalPlan, setActivationModalPlan] = useState<{ plan: SubscriptionPlanConfig; amount: number } | null>(null);
+  const [refreshingLicense, setRefreshingLicense] = useState<boolean>(false);
+  const [licenseSyncNotice, setLicenseSyncNotice] = useState<string | null>(null);
+  const [copiedStoreId, setCopiedStoreId] = useState<boolean>(false);
 
   // Hardware & POS Printer states
   const [installedPrinters, setInstalledPrinters] = useState<Array<{ name: string; displayName?: string; isDefault: boolean }>>([]);
@@ -431,90 +438,57 @@ export default function Settings() {
     setTimeout(() => setIsSaved(false), 2000);
   };
 
-  const handlePaymentClick = (plan: SubscriptionPlanConfig) => {
-    const finalAmount = isEarlyAdopter ? plan.earlyPrice : plan.price;
-    handlePayment(finalAmount, plan);
+  const activeStoreId = subSummary?.pharmacyId || profile?.id || getPharmacyId();
+
+  const handleRefreshLicenseStatus = async () => {
+    setRefreshingLicense(true);
+    setLicenseSyncNotice(null);
+    try {
+      const pId = getPharmacyId();
+      const [data, summary] = await Promise.all([
+        PharmacyService.getPharmacyProfile(pId),
+        PharmacyService.getSubscriptionStatus(pId),
+      ]);
+      if (data) setProfile(data);
+      if (summary) setSubSummary(summary);
+      window.dispatchEvent(new Event('subscription_updated'));
+      if (summary?.canBill) {
+        setLicenseSyncNotice(`License synced! Active Plan: ${summary.planName} (${summary.status})`);
+      } else {
+        setLicenseSyncNotice(`Status synced (${summary?.status || 'EXPIRED'}). Share Store ID #${pId} with DavaSetu Admin to unlock.`);
+      }
+    } catch {
+      setLicenseSyncNotice('Could not reach license server. Please check your internet connection.');
+    } finally {
+      setRefreshingLicense(false);
+    }
   };
 
-  const handlePayment = async (amount: number, plan: SubscriptionPlanConfig) => {
+  const handleCopyStoreId = async () => {
     try {
-      // 1. Create order on the server
-      const orderData = await PaymentService.createOrder(amount, 'INR', plan.title);
-      
-      if (!orderData.success) {
-        alert('Failed to initiate payment. Please try again.');
-        return;
-      }
+      await navigator.clipboard.writeText(String(activeStoreId));
+      setCopiedStoreId(true);
+      setTimeout(() => setCopiedStoreId(false), 2000);
+    } catch (_) {}
+  };
 
-      const options = {
-        key: orderData.keyId,
-        amount: orderData.order.amount,
-        currency: orderData.order.currency,
-        name: 'DavaSetu',
-        description: `${plan.title} Subscription`,
-        order_id: orderData.order.id, // The order ID from backend
-        handler: async function (response: any) {
-          // This is called when payment is successful
-          try {
-            // 2. Verify payment on the server
-            const verification = await PaymentService.verifyPayment({
-              razorpay_order_id: response.razorpay_order_id,
-              razorpay_payment_id: response.razorpay_payment_id,
-              razorpay_signature: response.razorpay_signature,
-            });
+  const handlePaymentClick = (plan: SubscriptionPlanConfig) => {
+    const finalAmount = isEarlyAdopter ? plan.earlyPrice : plan.price;
+    setLicenseSyncNotice(null);
+    setActivationModalPlan({ plan, amount: finalAmount });
+  };
 
-            if (verification.success) {
-              const activePharmacyId = profile?.id || getPharmacyId();
-              await PharmacyService.updateSubscription(
-                activePharmacyId,
-                plan.id,
-                plan.durationMonths,
-                {
-                  amount,
-                  paymentMethod: 'RAZORPAY',
-                  transactionId: response.razorpay_payment_id,
-                  razorpayOrderId: response.razorpay_order_id,
-                  razorpayPaymentId: response.razorpay_payment_id,
-                  razorpaySignature: response.razorpay_signature,
-                }
-              );
-              alert(`Payment successful! Welcome to ${plan.title}.\nPayment ID: ${response.razorpay_payment_id}`);
-              window.dispatchEvent(new Event('subscription_updated'));
-              window.location.reload();
-            } else {
-              alert('Payment verification failed. Please contact support.');
-            }
-          } catch (error) {
-            console.error('Subscription update failed:', error);
-            alert('Payment succeeded but failed to update subscription. Please contact support.');
-          }
-        },
-        prefill: {
-          name: profile?.ownerName || profile?.name || 'Pharmacy Owner',
-          email: profile?.email || '',
-          contact: profile?.phone || ''
-        },
-        theme: {
-          color: '#0284c7' // pharmacy-600 color approx
-        }
-      };
-      
-      if (typeof (window as any).Razorpay !== 'function') {
-        alert('Razorpay checkout script failed to load. Please check your internet connection and reload.');
-        return;
-      }
-      // @ts-ignore - Razorpay is loaded via script tag
-      const rzp = new window.Razorpay(options);
-      
-      rzp.on('payment.failed', function (response: any){
-          alert(`Payment failed! Reason: ${response.error.description}`);
-      });
-      
-      rzp.open();
-    } catch (error) {
-      console.error('Error initiating payment:', error);
-      alert('Could not connect to payment server.');
-    }
+  const handleSendWhatsAppActivation = (plan: SubscriptionPlanConfig, amount: number) => {
+    const storeName = profile?.name || subSummary?.pharmacyName || 'My Pharmacy';
+    const msg =
+      `Hi DavaSetu Admin,\n` +
+      `I want to activate/renew my DavaSetu Software License:\n` +
+      `• Store ID: #${activeStoreId}\n` +
+      `• Pharmacy: ${storeName}\n` +
+      `• Plan: ${plan.title} (${plan.id})\n` +
+      `• Amount: ₹${amount.toLocaleString('en-IN')}\n` +
+      `Please share UPI QR / payment details and unlock Store ID #${activeStoreId}.`;
+    openExternalLink(`https://api.whatsapp.com/send?phone=919664781007&text=${encodeURIComponent(msg)}`);
   };
 
   const SettingRow = ({ 
@@ -647,41 +621,74 @@ export default function Settings() {
                   </div>
                 </div>
 
-                {subSummary && (
-                  <div
-                    className={`inline-flex items-center gap-2.5 px-4 py-2 rounded-2xl border text-xs font-bold shrink-0 ${
-                      subSummary.status === 'EXPIRED'
-                        ? 'bg-red-50 border-red-200 text-red-700'
-                        : subSummary.status === 'EXPIRING_SOON' || subSummary.status === 'GRACE_PERIOD'
-                          ? 'bg-amber-50 border-amber-200 text-amber-800'
-                          : 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                    }`}
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={handleCopyStoreId}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-extrabold transition-colors"
+                    title="Share this Store ID with DavaSetu Admin to unlock/renew your plan"
                   >
-                    <span
-                      className={`w-2 h-2 rounded-full ${
+                    <KeyRound className="w-3.5 h-3.5" />
+                    <span>Store ID #{activeStoreId}</span>
+                    <Copy className="w-3 h-3 opacity-70" />
+                    {copiedStoreId && <span className="text-[10px] text-emerald-700 font-bold">Copied!</span>}
+                  </button>
+
+                  {subSummary && (
+                    <div
+                      className={`inline-flex items-center gap-2.5 px-4 py-2 rounded-2xl border text-xs font-bold ${
                         subSummary.status === 'EXPIRED'
-                          ? 'bg-red-500'
+                          ? 'bg-red-50 border-red-200 text-red-700'
                           : subSummary.status === 'EXPIRING_SOON' || subSummary.status === 'GRACE_PERIOD'
-                            ? 'bg-amber-500 animate-pulse'
-                            : 'bg-emerald-500'
+                            ? 'bg-amber-50 border-amber-200 text-amber-800'
+                            : 'bg-emerald-50 border-emerald-200 text-emerald-800'
                       }`}
-                    />
-                    <div>
-                      <span className="font-extrabold">{subSummary.planName || 'Active Plan'}</span>
-                      {subSummary.planType !== 'LIFETIME' && (
-                        <span className="ml-1.5 font-semibold opacity-85">
-                          {subSummary.daysRemaining > 0
-                            ? `• ${subSummary.daysRemaining} Days Left`
-                            : '• Expired'}
-                          {subSummary.subscriptionEndDate
-                            ? ` (Valid till ${new Date(subSummary.subscriptionEndDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })})`
-                            : ''}
-                        </span>
-                      )}
+                    >
+                      <span
+                        className={`w-2 h-2 rounded-full ${
+                          subSummary.status === 'EXPIRED'
+                            ? 'bg-red-500'
+                            : subSummary.status === 'EXPIRING_SOON' || subSummary.status === 'GRACE_PERIOD'
+                              ? 'bg-amber-500 animate-pulse'
+                              : 'bg-emerald-500'
+                        }`}
+                      />
+                      <div>
+                        <span className="font-extrabold">{subSummary.planName || 'Active Plan'}</span>
+                        {subSummary.planType !== 'LIFETIME' && (
+                          <span className="ml-1.5 font-semibold opacity-85">
+                            {subSummary.daysRemaining > 0
+                              ? `• ${subSummary.daysRemaining} Days Left`
+                              : '• Expired'}
+                            {subSummary.subscriptionEndDate
+                              ? ` (Valid till ${new Date(subSummary.subscriptionEndDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })})`
+                              : ''}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleRefreshLicenseStatus}
+                    disabled={refreshingLicense}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-bold transition-colors disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${refreshingLicense ? 'animate-spin' : ''}`} />
+                    <span>{refreshingLicense ? 'Syncing...' : 'Refresh License Status'}</span>
+                  </button>
+                </div>
               </div>
+
+              {licenseSyncNotice && (
+                <div className="mb-4 px-4 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800 flex items-center justify-between gap-2">
+                  <span>{licenseSyncNotice}</span>
+                  <button type="button" onClick={() => setLicenseSyncNotice(null)} className="text-emerald-600 hover:text-emerald-900">
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
 
               {profile?.planType === 'MOBILE_YEARLY' && (
                 <div className="mb-6 p-4 sm:p-5 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-950 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
@@ -945,9 +952,9 @@ export default function Settings() {
               </div>
 
               <div className="mt-5 flex flex-col sm:flex-row items-center justify-center text-xs text-slate-500 bg-slate-50 py-3 px-4 rounded-xl border border-slate-100 text-center sm:text-left">
-                <CreditCard className="w-4 h-4 mb-1.5 sm:mb-0 sm:mr-2.5 text-slate-400 shrink-0" />
+                <KeyRound className="w-4 h-4 mb-1.5 sm:mb-0 sm:mr-2.5 text-emerald-600 shrink-0" />
                 <span>
-                  Secure payments via <strong>Razorpay</strong> (UPI / GPay / PhonePe, Cards & NetBanking) • Instant activation • GST invoice available.
+                  Direct UPI / Cash Activation • Share <strong>Store ID #{activeStoreId}</strong> on WhatsApp (<strong>+91 96647 81007</strong>) after payment, then click <strong>Refresh License Status</strong> to unlock PC &amp; Mobile instantly (Zero Gateway Fees).
                 </span>
               </div>
             </div>
@@ -1427,6 +1434,95 @@ export default function Settings() {
           )}
 
           {/* Delivery Logs Modal */}
+          {activationModalPlan && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm animate-fadeIn">
+              <div className="bg-white rounded-3xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden">
+                <div className="px-6 py-4 bg-gradient-to-r from-emerald-600 to-teal-600 text-white flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <KeyRound className="w-5 h-5" />
+                    <div>
+                      <h3 className="text-base font-extrabold">Activate / Renew License</h3>
+                      <p className="text-[11px] text-emerald-100 font-medium">
+                        {activationModalPlan.plan.title} • ₹{activationModalPlan.amount.toLocaleString('en-IN')} {activationModalPlan.plan.periodLabel}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActivationModalPlan(null)}
+                    className="p-1 rounded-lg text-white/80 hover:text-white hover:bg-white/10"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="p-6 space-y-4">
+                  <div className="p-4 rounded-2xl bg-indigo-50 border border-indigo-200 flex items-center justify-between gap-3">
+                    <div>
+                      <span className="text-[11px] uppercase tracking-wider font-extrabold text-indigo-600 block">
+                        Your Store License ID
+                      </span>
+                      <span className="text-2xl font-black text-indigo-950">
+                        Store ID #{activeStoreId}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleCopyStoreId}
+                      className="px-3 py-2 rounded-xl bg-white border border-indigo-200 hover:bg-indigo-100 text-indigo-800 text-xs font-bold inline-flex items-center gap-1.5 shadow-sm"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                      {copiedStoreId ? 'Copied!' : 'Copy ID'}
+                    </button>
+                  </div>
+
+                  <div className="space-y-2 text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-2xl p-4">
+                    <div className="font-bold text-slate-800">How Manual Activation Works (3 Quick Steps):</div>
+                    <div>1. Send <b>₹{activationModalPlan.amount.toLocaleString('en-IN')}</b> via UPI / GPay / PhonePe or Cash to DavaSetu Admin.</div>
+                    <div>2. Click below to share <b>Store ID #{activeStoreId}</b> &amp; payment screenshot on WhatsApp (<b>+91 96647 81007</b>).</div>
+                    <div>3. Once unlocked by Admin, click <b>Refresh License Status</b> below to unlock PC &amp; Mobile immediately.</div>
+                  </div>
+
+                  {licenseSyncNotice && (
+                    <div className="px-3.5 py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-bold text-emerald-800">
+                      {licenseSyncNotice}
+                    </div>
+                  )}
+
+                  <div className="flex flex-col gap-2.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleSendWhatsAppActivation(activationModalPlan.plan, activationModalPlan.amount)}
+                      className="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-2 shadow-sm transition-colors"
+                    >
+                      <MessageCircle className="w-4 h-4" />
+                      Send Store ID #{activeStoreId} on WhatsApp
+                    </button>
+
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={handleRefreshLicenseStatus}
+                        disabled={refreshingLicense}
+                        className="flex-1 py-2.5 px-3 rounded-xl border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${refreshingLicense ? 'animate-spin' : ''}`} />
+                        {refreshingLicense ? 'Checking...' : 'Refresh License Status'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setActivationModalPlan(null)}
+                        className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+                      >
+                        Close
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {showLogsModal && (
             <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm animate-fadeIn">
               <div className="bg-white rounded-3xl shadow-2xl border border-slate-100 max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden">
