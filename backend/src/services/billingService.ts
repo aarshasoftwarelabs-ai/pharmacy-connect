@@ -86,6 +86,7 @@ export class BillingService {
              b.bill_date AS "billDate", b.subtotal, b.discount, b.total, b.payment_status AS "paymentStatus",
              b.total_taxable_amount AS "totalTaxableAmount", b.total_cgst AS "totalCgst", 
              b.total_sgst AS "totalSgst", b.total_igst AS "totalIgst", b.total_gst AS "totalGst",
+             b.delivery_notes AS "deliveryNotes",
              b.created_at AS "createdAt"
       FROM bills b
       LEFT JOIN users u ON b.user_id = u.id
@@ -130,6 +131,7 @@ export class BillingService {
              b.bill_date AS "billDate", b.subtotal, b.discount, b.total, b.payment_status AS "paymentStatus",
              b.total_taxable_amount AS "totalTaxableAmount", b.total_cgst AS "totalCgst",
              b.total_sgst AS "totalSgst", b.total_igst AS "totalIgst", b.total_gst AS "totalGst",
+             b.delivery_notes AS "deliveryNotes",
              b.created_at AS "createdAt",
              COALESCE(bi_agg.items, '[]'::json) as items
       FROM bills b
@@ -640,6 +642,13 @@ export class BillingService {
    */
   static async cancelBill(billId: number, pharmacyId?: number, reason?: string) {
     const client = await pool.connect();
+    let clientReleased = false;
+    const releaseClient = () => {
+      if (!clientReleased) {
+        clientReleased = true;
+        client.release();
+      }
+    };
     try {
       await client.query('BEGIN');
 
@@ -752,6 +761,310 @@ export class BillingService {
       throw error;
     } finally {
       client.release();
+    }
+  }
+
+  /**
+   * Partial (or full) item-level return: restores returned qty to batches & inventory and recalculates bill selling, tax, profit & reports
+   */
+  static async partialReturnBill(
+    billId: number,
+    data: { items: Array<{ billItemId: number; returnQty: number }>; reason?: string },
+    pharmacyId?: number
+  ) {
+    const requestedItems = Array.isArray(data?.items)
+      ? data.items
+          .map(it => ({ billItemId: Number(it.billItemId), returnQty: Number(it.returnQty || 0) }))
+          .filter(it => Number.isInteger(it.billItemId) && it.billItemId > 0 && Number.isFinite(it.returnQty) && it.returnQty > 0)
+      : [];
+
+    if (requestedItems.length === 0) {
+      const error = new Error('Please select at least 1 medicine quantity to return') as ApiError;
+      error.statusCode = 400;
+      throw error;
+    }
+
+    const client = await pool.connect();
+    let clientReleased = false;
+    const releaseClient = () => {
+      if (!clientReleased) {
+        clientReleased = true;
+        client.release();
+      }
+    };
+    try {
+      await client.query('BEGIN');
+
+      const params: any[] = [billId];
+      let scope = '';
+      if (pharmacyId !== undefined && Number.isInteger(pharmacyId) && pharmacyId > 0) {
+        params.push(pharmacyId);
+        scope = ' AND pharmacy_id = $2';
+      }
+
+      const billRes = await client.query(
+        `SELECT id, pharmacy_id, bill_number, payment_status, subtotal, discount, total, total_gst, delivery_notes
+         FROM bills WHERE id = $1${scope} FOR UPDATE`,
+        params
+      );
+      if (billRes.rows.length === 0) {
+        const error = new Error('Bill not found') as ApiError;
+        error.statusCode = 404;
+        throw error;
+      }
+
+      const bill = billRes.rows[0];
+      if ((bill.payment_status || '').toUpperCase() === 'CANCELLED') {
+        const error = new Error('Bill is already cancelled/returned') as ApiError;
+        error.statusCode = 400;
+        throw error;
+      }
+
+      const billItemsRes = await client.query(
+        `SELECT id, medicine_name, quantity, unit_price, line_total, taxable_amount, cgst, sgst, igst, profit
+         FROM bill_items WHERE bill_id = $1 ORDER BY id ASC FOR UPDATE`,
+        [billId]
+      );
+      if (billItemsRes.rows.length === 0) {
+        const error = new Error('No bill items found for this bill') as ApiError;
+        error.statusCode = 404;
+        throw error;
+      }
+
+      const itemById = new Map<number, any>();
+      for (const bi of billItemsRes.rows) {
+        itemById.set(Number(bi.id), bi);
+      }
+
+      const returnMap = new Map<number, number>();
+      for (const reqIt of requestedItems) {
+        const matchedBi = itemById.get(reqIt.billItemId);
+        if (!matchedBi) {
+          const error = new Error(`Bill item #${reqIt.billItemId} not found in this bill`) as ApiError;
+          error.statusCode = 400;
+          throw error;
+        }
+        const prevRequested = returnMap.get(reqIt.billItemId) || 0;
+        const combined = Number((prevRequested + reqIt.returnQty).toFixed(2));
+        if (combined > Number(matchedBi.quantity || 0)) {
+          const error = new Error(`Return quantity for "${matchedBi.medicine_name}" exceeds sold quantity (${matchedBi.quantity})`) as ApiError;
+          error.statusCode = 400;
+          throw error;
+        }
+        returnMap.set(reqIt.billItemId, combined);
+      }
+
+      // Check if every single item in the bill is being returned in full
+      const isFullReturn = billItemsRes.rows.every(
+        bi => (returnMap.get(Number(bi.id)) || 0) >= Number(bi.quantity || 0)
+      );
+      if (isFullReturn) {
+        await client.query('ROLLBACK');
+        releaseClient();
+        return this.cancelBill(billId, pharmacyId, data.reason);
+      }
+
+      const medicineRestoreTotals = new Map<number, number>();
+      const returnedLabels: string[] = [];
+
+      for (const [billItemId, returnQty] of returnMap.entries()) {
+        const bi = itemById.get(billItemId);
+        const origQty = Number(bi.quantity || 0);
+        const keptQty = Math.max(0, Number((origQty - returnQty).toFixed(2)));
+        returnedLabels.push(`${returnQty}x ${bi.medicine_name}`);
+
+        // 1. Restore batches linked to this bill item (LIFO order)
+        const bibRes = await client.query(
+          `SELECT bib.id AS bib_id, bib.batch_id, bib.quantity AS bib_qty, mb.medicine_id, mb.available_quantity
+           FROM bill_item_batches bib
+           JOIN medicine_batches mb ON bib.batch_id = mb.id
+           WHERE bib.bill_item_id = $1
+           ORDER BY bib.id DESC
+           FOR UPDATE OF mb`,
+          [billItemId]
+        );
+
+        let remRestore = returnQty;
+        for (const row of bibRes.rows) {
+          if (remRestore <= 0) break;
+          const rowQty = Number(row.bib_qty || 0);
+          if (rowQty <= 0) continue;
+
+          const restoreAmt = Math.min(rowQty, remRestore);
+          const prevAvail = Number(row.available_quantity || 0);
+
+          await client.query(
+            `UPDATE medicine_batches SET available_quantity = available_quantity + $1 WHERE id = $2`,
+            [restoreAmt, row.batch_id]
+          );
+
+          if (restoreAmt >= rowQty) {
+            await client.query(`DELETE FROM bill_item_batches WHERE id = $1`, [row.bib_id]);
+          } else {
+            await client.query(`UPDATE bill_item_batches SET quantity = quantity - $1 WHERE id = $2`, [restoreAmt, row.bib_id]);
+          }
+
+          await client.query(
+            `INSERT INTO stock_movements (
+               pharmacy_id, medicine_id, batch_id, movement_type, reference_type,
+               reference_id, quantity, previous_quantity, new_quantity, created_by
+             ) VALUES ($1, $2, $3, 'RETURN', 'BILL_RETURN', $4, $5, $6, $7, NULL)`,
+            [bill.pharmacy_id, row.medicine_id, row.batch_id, billId, restoreAmt, prevAvail, prevAvail + restoreAmt]
+          );
+
+          medicineRestoreTotals.set(
+            Number(row.medicine_id),
+            (medicineRestoreTotals.get(Number(row.medicine_id)) || 0) + restoreAmt
+          );
+          remRestore = Number((remRestore - restoreAmt).toFixed(2));
+        }
+
+        // Fallback if item had no batch allocation row: restore directly on matching medicine record
+        if (remRestore > 0) {
+          const baseName = String(bi.medicine_name || '').replace(/\s*\(Loose\s+\d+\s+Tabs?\)$/i, '').trim();
+          const medLookup = await client.query(
+            `SELECT id, current_stock FROM medicines WHERE pharmacy_id = $1 AND LOWER(TRIM(name)) = LOWER(TRIM($2)) FOR UPDATE LIMIT 1`,
+            [bill.pharmacy_id, baseName]
+          );
+          if (medLookup.rows.length > 0) {
+            const mId = Number(medLookup.rows[0].id);
+            const prevStock = Number(medLookup.rows[0].current_stock || 0);
+            medicineRestoreTotals.set(mId, (medicineRestoreTotals.get(mId) || 0) + remRestore);
+            await client.query(
+              `INSERT INTO stock_movements (
+                 pharmacy_id, medicine_id, batch_id, movement_type, reference_type,
+                 reference_id, quantity, previous_quantity, new_quantity, created_by
+               ) VALUES ($1, $2, NULL, 'RETURN', 'BILL_RETURN', $3, $4, $5, $6, NULL)`,
+              [bill.pharmacy_id, mId, billId, remRestore, prevStock, prevStock + remRestore]
+            );
+          }
+        }
+
+        // 2. Update or remove the bill_item row so all sales/GST/profit reports recalculate cleanly
+        if (keptQty <= 0) {
+          await client.query(`DELETE FROM bill_item_batches WHERE bill_item_id = $1`, [billItemId]);
+          await client.query(`DELETE FROM bill_items WHERE id = $1`, [billItemId]);
+        } else {
+          const ratio = origQty > 0 ? keptQty / origQty : 0;
+          await client.query(
+            `UPDATE bill_items
+             SET quantity = $1,
+                 line_total = $2,
+                 taxable_amount = $3,
+                 cgst = $4,
+                 sgst = $5,
+                 igst = $6,
+                 profit = $7
+             WHERE id = $8`,
+            [
+              keptQty,
+              Number((Number(bi.line_total || 0) * ratio).toFixed(2)),
+              Number((Number(bi.taxable_amount || 0) * ratio).toFixed(2)),
+              Number((Number(bi.cgst || 0) * ratio).toFixed(2)),
+              Number((Number(bi.sgst || 0) * ratio).toFixed(2)),
+              Number((Number(bi.igst || 0) * ratio).toFixed(2)),
+              Number((Number(bi.profit || 0) * ratio).toFixed(2)),
+              billItemId,
+            ]
+          );
+        }
+
+        // Adjust Schedule H1 entry inside savepoint if applicable
+        await client.query('SAVEPOINT h1_return_sp');
+        try {
+          if (keptQty <= 0) {
+            await client.query(
+              `DELETE FROM schedule_h1_register WHERE pharmacy_id = $1 AND bill_id = $2 AND LOWER(TRIM(medicine_name)) = LOWER(TRIM($3))`,
+              [bill.pharmacy_id, billId, bi.medicine_name]
+            );
+          } else {
+            await client.query(
+              `UPDATE schedule_h1_register SET quantity = $1 WHERE pharmacy_id = $2 AND bill_id = $3 AND LOWER(TRIM(medicine_name)) = LOWER(TRIM($4))`,
+              [keptQty, bill.pharmacy_id, billId, bi.medicine_name]
+            );
+          }
+          await client.query('RELEASE SAVEPOINT h1_return_sp');
+        } catch {
+          await client.query('ROLLBACK TO SAVEPOINT h1_return_sp');
+        }
+      }
+
+      // 3. Apply accumulated stock restores onto medicines table
+      for (const [medId, totalRestore] of medicineRestoreTotals.entries()) {
+        await client.query(
+          `UPDATE medicines SET current_stock = COALESCE(current_stock, 0) + $1 WHERE id = $2 AND pharmacy_id = $3`,
+          [totalRestore, medId, bill.pharmacy_id]
+        );
+      }
+
+      // 4. Recompute aggregate bill totals, taxes & profit from remaining bill_items
+      const aggRes = await client.query(
+        `SELECT COALESCE(SUM(line_total), 0) AS subtotal,
+                COALESCE(SUM(taxable_amount), 0) AS taxable,
+                COALESCE(SUM(cgst), 0) AS cgst,
+                COALESCE(SUM(sgst), 0) AS sgst,
+                COALESCE(SUM(igst), 0) AS igst,
+                COALESCE(SUM(profit), 0) AS profit
+         FROM bill_items WHERE bill_id = $1`,
+        [billId]
+      );
+      const agg = aggRes.rows[0];
+      const newSubtotal = Number(Number(agg.subtotal || 0).toFixed(2));
+      const newTaxable = Number(Number(agg.taxable || 0).toFixed(2));
+      const newCgst = Number(Number(agg.cgst || 0).toFixed(2));
+      const newSgst = Number(Number(agg.sgst || 0).toFixed(2));
+      const newIgst = Number(Number(agg.igst || 0).toFixed(2));
+      const newTotalGst = Number((newCgst + newSgst + newIgst).toFixed(2));
+
+      const oldSubtotal = Number(bill.subtotal || 0);
+      const oldDiscount = Number(bill.discount || 0);
+      const oldTotal = Number(bill.total || 0);
+      const oldTotalGst = Number(bill.total_gst || 0);
+
+      const newDiscount = oldSubtotal > 0
+        ? Math.min(newSubtotal, Number((oldDiscount * (newSubtotal / oldSubtotal)).toFixed(2)))
+        : 0;
+      const wasGstExclusive = oldTotalGst > 0 && oldTotal > (oldSubtotal - oldDiscount) + 0.5;
+      const newTotal = wasGstExclusive
+        ? Math.max(0, Number((newSubtotal - newDiscount + newTotalGst).toFixed(2)))
+        : Math.max(0, Number((newSubtotal - newDiscount).toFixed(2)));
+      const newProfit = Number((Number(agg.profit || 0) - newDiscount).toFixed(2));
+      const refundAmount = Math.max(0, Number((oldTotal - newTotal).toFixed(2)));
+
+      const auditEntry = `Partial Return (-₹${refundAmount.toFixed(2)}): ${returnedLabels.join(', ')}${data.reason ? ` (${data.reason.trim()})` : ''}`;
+      const mergedNotes = bill.delivery_notes ? `${bill.delivery_notes} | ${auditEntry}` : auditEntry;
+
+      await client.query(
+        `UPDATE bills
+         SET subtotal = $1,
+             discount = $2,
+             total = $3,
+             total_taxable_amount = $4,
+             total_cgst = $5,
+             total_sgst = $6,
+             total_igst = $7,
+             total_gst = $8,
+             total_profit = $9,
+             delivery_notes = $10
+         WHERE id = $11`,
+        [newSubtotal, newDiscount, newTotal, newTaxable, newCgst, newSgst, newIgst, newTotalGst, newProfit, mergedNotes, billId]
+      );
+
+      await client.query('COMMIT');
+      const updatedBill = await this.getBillById(billId, bill.pharmacy_id);
+      return {
+        ...updatedBill,
+        returnSummary: {
+          refundAmount,
+          newTotal,
+          returnedItems: returnedLabels,
+        },
+      };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      releaseClient();
     }
   }
 

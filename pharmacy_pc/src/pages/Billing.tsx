@@ -26,6 +26,7 @@ export default function Billing() {
   const [whatsAppModalBill, setWhatsAppModalBill] = useState<Bill | null>(null);
   const [manualPhone, setManualPhone] = useState('');
   const [returnModalBill, setReturnModalBill] = useState<Bill | null>(null);
+  const [returnQuantities, setReturnQuantities] = useState<Record<number, number>>({});
   const [returnReason, setReturnReason] = useState('Customer Return');
   const [returningBill, setReturningBill] = useState(false);
   const [returnError, setReturnError] = useState<string | null>(null);
@@ -175,6 +176,13 @@ export default function Billing() {
   };
 
   const handleCancelReturnBill = (bill: Bill) => {
+    const initialQtys: Record<number, number> = {};
+    (bill.items || []).forEach(it => {
+      if (it.id) {
+        initialQtys[Number(it.id)] = 0;
+      }
+    });
+    setReturnQuantities(initialQtys);
     setReturnReason('Customer Return');
     setReturnError(null);
     setReturnModalBill(bill);
@@ -184,15 +192,49 @@ export default function Billing() {
     e.preventDefault();
     if (!returnModalBill) return;
     const reason = returnReason.trim() || 'Customer Return';
+    const itemsWithId = (returnModalBill.items || []).filter(it => Boolean(it.id));
+
     try {
       setReturningBill(true);
       setReturnError(null);
-      await BillingService.cancelBill(returnModalBill.id, reason);
+
+      if (itemsWithId.length === 0) {
+        await BillingService.cancelBill(returnModalBill.id, reason);
+      } else {
+        const selectedReturns = itemsWithId
+          .map(it => ({
+            billItemId: Number(it.id),
+            returnQty: Math.min(Number(it.quantity || 0), Math.max(0, Number(returnQuantities[Number(it.id)] || 0))),
+            soldQty: Number(it.quantity || 0),
+          }))
+          .filter(x => x.returnQty > 0);
+
+        if (selectedReturns.length === 0) {
+          setReturnError('Please select return quantity for at least 1 medicine (or click Return Full Bill).');
+          setReturningBill(false);
+          return;
+        }
+
+        const isAllFull =
+          selectedReturns.length === itemsWithId.length &&
+          selectedReturns.every(x => x.returnQty >= x.soldQty);
+
+        if (isAllFull) {
+          await BillingService.cancelBill(returnModalBill.id, reason);
+        } else {
+          await BillingService.returnBillItems(returnModalBill.id, {
+            items: selectedReturns.map(({ billItemId, returnQty }) => ({ billItemId, returnQty })),
+            reason,
+          });
+        }
+      }
+
       setReturnModalBill(null);
+      setReturnQuantities({});
       setCatalogRefreshKey(k => k + 1);
       await fetchBillingData(true);
     } catch (e: any) {
-      setReturnError(e.message || 'Failed to cancel/return bill');
+      setReturnError(e.message || 'Failed to return bill items');
     } finally {
       setReturningBill(false);
     }
@@ -416,6 +458,14 @@ export default function Billing() {
                                     POS
                                   </span>
                                 )}
+                                {bill.deliveryNotes && bill.deliveryNotes.includes('Partial Return') && (
+                                  <span
+                                    className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200"
+                                    title={bill.deliveryNotes}
+                                  >
+                                    Partial Return
+                                  </span>
+                                )}
                               </div>
                             </td>
 
@@ -593,58 +643,194 @@ export default function Billing() {
         </div>
       )}
 
-      {/* Return / Cancel Bill Modal (Electron-safe, avoids window.prompt) */}
-      {returnModalBill && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-fade-in">
-          <div className="bg-white rounded-2xl p-6 shadow-xl border border-slate-100 max-w-sm w-full relative">
-            <button
-              onClick={() => setReturnModalBill(null)}
-              className="absolute top-4 right-4 text-slate-400 hover:text-slate-600"
-            >
-              <X className="w-5 h-5" />
-            </button>
-            <div className="w-12 h-12 bg-red-50 rounded-2xl flex items-center justify-center text-red-600 mb-4">
-              <AlertCircle className="w-6 h-6" />
-            </div>
-            <h3 className="text-lg font-bold text-slate-800">Return / Cancel Bill</h3>
-            <p className="text-xs text-slate-500 mt-1 mb-4">
-              Enter reason to return/cancel bill <b>{returnModalBill.billNumber}</b> (stock will be restored):
-            </p>
-            <form onSubmit={handleConfirmCancelReturnBill}>
-              {returnError && (
-                <div className="mb-3 p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
-                  {returnError}
+      {/* Smart Partial / Full Return Bill Modal */}
+      {returnModalBill && (() => {
+        const billItemsWithId = (returnModalBill.items || []).filter(it => Boolean(it.id));
+        const hasItemSelection = billItemsWithId.length > 0;
+        const oldSubtotal = Number(returnModalBill.subtotal || 0);
+        const oldDiscount = Number(returnModalBill.discount || 0);
+        const oldTotal = Number(returnModalBill.total || 0);
+        const keptSubtotal = hasItemSelection
+          ? billItemsWithId.reduce((acc, it) => {
+              const sold = Number(it.quantity || 0);
+              const ret = Math.min(sold, Math.max(0, Number(returnQuantities[Number(it.id)] || 0)));
+              const kept = Math.max(0, sold - ret);
+              const itemLine = Number(it.lineTotal ?? sold * Number(it.unitPrice || 0));
+              const keptLine = sold > 0 ? itemLine * (kept / sold) : 0;
+              return acc + keptLine;
+            }, 0)
+          : 0;
+        const totalSelectedRetQty = billItemsWithId.reduce(
+          (sum, it) => sum + Math.min(Number(it.quantity || 0), Math.max(0, Number(returnQuantities[Number(it.id)] || 0))),
+          0
+        );
+        const isAllSelected =
+          hasItemSelection &&
+          billItemsWithId.every(it => Number(returnQuantities[Number(it.id)] || 0) >= Number(it.quantity || 0));
+        const estNewDiscount = oldSubtotal > 0 ? oldDiscount * (keptSubtotal / oldSubtotal) : 0;
+        const estNewTotal = isAllSelected ? 0 : Math.max(0, keptSubtotal - estNewDiscount);
+        const estRefundAmount = isAllSelected ? oldTotal : Math.max(0, oldTotal - estNewTotal);
+
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 backdrop-blur-sm animate-fade-in">
+            <div className="bg-white rounded-2xl p-6 shadow-xl border border-slate-100 max-w-lg w-full relative max-h-[90vh] flex flex-col">
+              <button
+                onClick={() => setReturnModalBill(null)}
+                className="absolute top-4 right-4 text-slate-400 hover:text-slate-600"
+              >
+                <X className="w-5 h-5" />
+              </button>
+
+              <div className="flex items-center gap-3 mb-3">
+                <div className="w-10 h-10 bg-red-50 rounded-xl flex items-center justify-center text-red-600 shrink-0">
+                  <AlertCircle className="w-5 h-5" />
                 </div>
-              )}
-              <input
-                type="text"
-                autoFocus
-                placeholder="Customer Return"
-                value={returnReason}
-                onChange={(e) => setReturnReason(e.target.value)}
-                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-medium focus:ring-2 focus:ring-red-500 focus:outline-none mb-4"
-              />
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setReturnModalBill(null)}
-                  disabled={returningBill}
-                  className="flex-1 py-2 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={returningBill}
-                  className="flex-1 py-2 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-xl transition-all shadow-sm disabled:opacity-50"
-                >
-                  {returningBill ? 'Returning...' : 'Confirm Return'}
-                </button>
+                <div>
+                  <h3 className="text-lg font-bold text-slate-800">Return Medicines / Update Bill</h3>
+                  <p className="text-xs text-slate-500">
+                    Bill <b>{returnModalBill.billNumber}</b> • Stock, Selling &amp; Reports auto-update.
+                  </p>
+                </div>
               </div>
-            </form>
+
+              <form onSubmit={handleConfirmCancelReturnBill} className="flex flex-col min-h-0 flex-1">
+                {returnError && (
+                  <div className="mb-3 p-2.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-semibold">
+                    {returnError}
+                  </div>
+                )}
+
+                {hasItemSelection && (
+                  <div className="mb-3 border border-slate-200 rounded-xl overflow-hidden flex flex-col min-h-0">
+                    <div className="bg-slate-50 px-3 py-2 border-b border-slate-200 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider">
+                        Select Return Quantity
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const reset: Record<number, number> = {};
+                            billItemsWithId.forEach(it => { reset[Number(it.id)] = 0; });
+                            setReturnQuantities(reset);
+                          }}
+                          className="px-2 py-1 text-[11px] font-bold text-slate-600 bg-white border border-slate-200 hover:bg-slate-100 rounded-lg"
+                        >
+                          Clear
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const all: Record<number, number> = {};
+                            billItemsWithId.forEach(it => { all[Number(it.id)] = Number(it.quantity || 0); });
+                            setReturnQuantities(all);
+                          }}
+                          className="px-2.5 py-1 text-[11px] font-bold text-red-700 bg-red-50 border border-red-200 hover:bg-red-100 rounded-lg"
+                        >
+                          Return Full Bill
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="divide-y divide-slate-100 max-h-52 overflow-y-auto">
+                      {billItemsWithId.map(it => {
+                        const itemId = Number(it.id);
+                        const soldQty = Number(it.quantity || 0);
+                        const retQty = Number(returnQuantities[itemId] || 0);
+                        return (
+                          <div key={itemId} className="px-3 py-2.5 flex items-center justify-between gap-3 bg-white">
+                            <div className="min-w-0 flex-1">
+                              <div className="text-xs font-bold text-slate-800 truncate">{it.medicineName}</div>
+                              <div className="text-[11px] text-slate-500">
+                                Sold: <b>{soldQty}</b> × ₹{Number(it.unitPrice || 0).toFixed(2)} = ₹{Number(it.lineTotal ?? soldQty * Number(it.unitPrice || 0)).toFixed(2)}
+                              </div>
+                            </div>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => setReturnQuantities(prev => ({ ...prev, [itemId]: Math.max(0, (prev[itemId] || 0) - 1) }))}
+                                className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm"
+                              >
+                                -
+                              </button>
+                              <input
+                                type="number"
+                                min={0}
+                                max={soldQty}
+                                step="any"
+                                value={retQty}
+                                onChange={(e) => {
+                                  const raw = parseFloat(e.target.value);
+                                  const clamped = Number.isFinite(raw) ? Math.min(soldQty, Math.max(0, raw)) : 0;
+                                  setReturnQuantities(prev => ({ ...prev, [itemId]: clamped }));
+                                }}
+                                className="w-14 text-center py-1 border border-slate-200 rounded-lg text-xs font-bold text-slate-900 focus:ring-2 focus:ring-red-500 focus:outline-none"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setReturnQuantities(prev => ({ ...prev, [itemId]: Math.min(soldQty, (prev[itemId] || 0) + 1) }))}
+                                className="w-7 h-7 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {hasItemSelection && totalSelectedRetQty > 0 && (
+                  <div className="mb-3 p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between text-xs">
+                    <div>
+                      <span className="text-amber-800 font-semibold block">Return / Refund Amount:</span>
+                      <span className="text-base font-black text-red-700">-₹{estRefundAmount.toFixed(2)}</span>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-slate-600 font-semibold block">
+                        {isAllSelected ? 'Full Bill Cancelled' : 'Updated Bill Selling:'}
+                      </span>
+                      <span className="text-base font-black text-emerald-700">₹{estNewTotal.toFixed(2)}</span>
+                    </div>
+                  </div>
+                )}
+
+                <label className="block text-xs font-bold text-slate-600 mb-1">Return Reason</label>
+                <input
+                  type="text"
+                  placeholder="Customer Return"
+                  value={returnReason}
+                  onChange={(e) => setReturnReason(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-xl border border-slate-200 text-sm font-medium focus:ring-2 focus:ring-red-500 focus:outline-none mb-4"
+                />
+
+                <div className="flex gap-2 mt-auto">
+                  <button
+                    type="button"
+                    onClick={() => setReturnModalBill(null)}
+                    disabled={returningBill}
+                    className="flex-1 py-2.5 text-xs font-bold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-xl transition-all"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={returningBill}
+                    className="flex-1 py-2.5 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-xl transition-all shadow-sm disabled:opacity-50"
+                  >
+                    {returningBill
+                      ? 'Updating...'
+                      : isAllSelected || !hasItemSelection
+                      ? 'Confirm Full Return'
+                      : `Return ${totalSelectedRetQty} & Update Selling`}
+                  </button>
+                </div>
+              </form>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
     </div>
   );

@@ -12,6 +12,7 @@ import { io } from 'socket.io-client';
 import { offlineSyncService } from '../../services/offlineSyncService';
 import { isScheduleH1MedicineName } from '../../services/scheduleH1Service';
 import { ALLOWED_GST_RATES, DEFAULT_GST_RATE, normalizeGstRate } from '../../utils/gstUtils';
+import { getMedicineBillingMeta, toSafeNum } from '../../utils/medicineDisplayUtils';
 
 interface Props {
   onSuccess: () => void;
@@ -209,12 +210,13 @@ export default function OfflineBillForm({ onSuccess, catalogRefreshKey = 0 }: Pr
 
   const addMedicineToCart = (match: Medicine) => {
     const pack = parsePackCount(match.packSize);
-    const price = match.sellingPrice || match.mrp || 0;
+    const meta = getMedicineBillingMeta(match);
+    const price = meta.sellingPrice;
 
     AudioAlert.playBarcodeBeep();
     setBarcodeStatus({
       type: 'success',
-      message: `✓ Added: ${match.name} (₹${price})`
+      message: `✓ Added: ${match.name} (₹${price.toFixed(2)})`
     });
     setTimeout(() => setBarcodeStatus(null), 3000);
 
@@ -368,11 +370,15 @@ export default function OfflineBillForm({ onSuccess, catalogRefreshKey = 0 }: Pr
   const handleToggleLooseTablet = (index: number) => {
     const newItems = [...items];
     const it = newItems[index];
+    if (!it) return;
     const isLoose = !it.isLooseTablet;
-    const currentPrice = it.unitPrice || 0;
-    const stripPrice = it.stripPrice ?? (it.isLooseTablet ? currentPrice * (it.packCount || 10) : currentPrice);
-    const pack = it.packCount || 10;
-    
+    const pack = Math.max(1, toSafeNum(it.packCount, 10));
+    const currentPrice = toSafeNum(it.unitPrice, 0);
+    const rawStrip = it.stripPrice !== undefined && it.stripPrice !== null ? toSafeNum(it.stripPrice, 0) : null;
+    const stripPrice = rawStrip !== null && rawStrip > 0
+      ? rawStrip
+      : (it.isLooseTablet ? Number((currentPrice * pack).toFixed(2)) : currentPrice);
+
     it.isLooseTablet = isLoose;
     it.stripPrice = stripPrice;
     it.packCount = pack;
@@ -391,10 +397,11 @@ export default function OfflineBillForm({ onSuccess, catalogRefreshKey = 0 }: Pr
     // Auto-fill if medicine object is provided directly from the dropdown
     if (selectedMedicine) {
       const pack = parsePackCount(selectedMedicine.packSize);
+      const price = getMedicineBillingMeta(selectedMedicine).sellingPrice;
       newItems[index].medicineId = selectedMedicine.id;
       newItems[index].barcode = selectedMedicine.barcode;
-      newItems[index].unitPrice = selectedMedicine.sellingPrice || 0;
-      newItems[index].stripPrice = selectedMedicine.sellingPrice || 0;
+      newItems[index].unitPrice = price;
+      newItems[index].stripPrice = price;
       newItems[index].packCount = pack;
       newItems[index].isLooseTablet = false;
       newItems[index].hsnCode = selectedMedicine.hsnCode || '';
@@ -404,10 +411,11 @@ export default function OfflineBillForm({ onSuccess, catalogRefreshKey = 0 }: Pr
       const match = catalogue.find(m => m.name.toLowerCase() === value.toLowerCase());
       if (match) {
         const pack = parsePackCount(match.packSize);
+        const price = getMedicineBillingMeta(match).sellingPrice;
         newItems[index].medicineId = match.id;
         newItems[index].barcode = match.barcode;
-        newItems[index].unitPrice = match.sellingPrice || 0;
-        newItems[index].stripPrice = match.sellingPrice || 0;
+        newItems[index].unitPrice = price;
+        newItems[index].stripPrice = price;
         newItems[index].packCount = pack;
         newItems[index].isLooseTablet = false;
         newItems[index].hsnCode = match.hsnCode || '';
@@ -745,7 +753,7 @@ export default function OfflineBillForm({ onSuccess, catalogRefreshKey = 0 }: Pr
                       Scanned from Mobile by {mobileScanAlert.scannedBy}
                     </span>
                     <span className="font-bold text-sm">
-                      {mobileScanAlert.medicineName} × {mobileScanAlert.quantity} (₹{mobileScanAlert.unitPrice.toFixed(2)})
+                      {mobileScanAlert.medicineName} × {mobileScanAlert.quantity} (₹{toSafeNum(mobileScanAlert.unitPrice).toFixed(2)})
                     </span>
                   </div>
                 </div>
@@ -834,6 +842,7 @@ export default function OfflineBillForm({ onSuccess, catalogRefreshKey = 0 }: Pr
                         ).slice(0, 5)
                       : [];
                     const showSubs = isOutOfStock || expandedSubIndex === index;
+                    const medMeta = getMedicineBillingMeta(matchedMed);
 
                     return (
                       <div key={index} className="grid grid-cols-12 gap-2.5 items-center p-2.5 bg-slate-50 rounded-xl border border-slate-200/80 hover:border-emerald-300 transition-colors">
@@ -847,6 +856,29 @@ export default function OfflineBillForm({ onSuccess, catalogRefreshKey = 0 }: Pr
                           />
                           {item.medicineName && (
                             <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                              {matchedMed && medMeta.expiryLabel && (
+                                <span
+                                  className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
+                                    medMeta.expiryStatus === 'EXPIRED'
+                                      ? 'bg-red-100 text-red-700 border-red-200'
+                                      : medMeta.expiryStatus === 'SOON'
+                                      ? 'bg-amber-100 text-amber-800 border-amber-200'
+                                      : 'bg-slate-100 text-slate-700 border-slate-200'
+                                  }`}
+                                >
+                                  Exp: {medMeta.expiryLabel}
+                                </span>
+                              )}
+                              {matchedMed && medMeta.mrp > 0 && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                                  MRP: ₹{medMeta.mrp.toFixed(2)}
+                                </span>
+                              )}
+                              {matchedMed && medMeta.sellingPrice > 0 && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  Price: ₹{medMeta.sellingPrice.toFixed(2)}
+                                </span>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => handleToggleLooseTablet(index)}
@@ -861,7 +893,7 @@ export default function OfflineBillForm({ onSuccess, catalogRefreshKey = 0 }: Pr
                               </button>
                               {item.isLooseTablet && (
                                 <span className="text-[10px] text-amber-700 font-semibold">
-                                  (₹{(item.stripPrice || (item.unitPrice * (item.packCount || 10))).toFixed(2)} / {item.packCount || 10} tabs)
+                                  (₹{toSafeNum(item.stripPrice || (toSafeNum(item.unitPrice) * toSafeNum(item.packCount, 10))).toFixed(2)} / {toSafeNum(item.packCount, 10)} tabs)
                                 </span>
                               )}
                               {isScheduleH1MedicineName(item.medicineName, matchedMed?.genericName) && (

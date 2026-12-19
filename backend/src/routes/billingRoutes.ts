@@ -46,6 +46,9 @@ router.patch('/:billId/delivery', requirePermission('BILLING_CREATE'), BillingCo
 // Cancel/return bill and restore inventory stock
 router.post('/:billId/cancel', requirePermission('BILLING_CREATE'), BillingController.cancelBill);
 
+// Partial item-level return: restore returned qty to stock and recalculate bill selling/GST/profit
+router.post('/:billId/return', requirePermission('BILLING_CREATE'), BillingController.partialReturnBill);
+
 // Settle unpaid / udhar bill as PAID
 router.patch('/:billId/mark-paid', requirePermission('BILLING_CREATE'), BillingController.markBillPaid);
 

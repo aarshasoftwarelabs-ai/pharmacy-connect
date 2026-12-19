@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react'
 import { createPortal } from 'react-dom';
 import { Search, Package, AlertCircle } from 'lucide-react';
 import { Medicine } from '../../types/medicine';
+import { getMedicineBillingMeta } from '../../utils/medicineDisplayUtils';
 
 interface MedicineSearchDropdownProps {
   catalogue: Medicine[];
@@ -241,7 +242,8 @@ export default function MedicineSearchDropdown({
             {filteredCatalogue.length > 0 ? (
               <ul className="py-1.5">
                 {filteredCatalogue.map((med, idx) => {
-                  const stockVal = med.currentStock ?? med.stock ?? 0;
+                  const stockVal = Number(med.currentStock ?? med.stock ?? 0);
+                  const meta = getMedicineBillingMeta(med);
                   const isHighlighted = idx === highlightedIndex;
                   return (
                     <li
@@ -266,6 +268,19 @@ export default function MedicineSearchDropdown({
                               {med.strength}
                             </span>
                           )}
+                          {meta.expiryLabel && (
+                            <span
+                              className={`px-1.5 py-0.5 text-[10px] font-bold rounded-md border shrink-0 ${
+                                meta.expiryStatus === 'EXPIRED'
+                                  ? 'bg-red-50 text-red-700 border-red-200'
+                                  : meta.expiryStatus === 'SOON'
+                                  ? 'bg-amber-50 text-amber-700 border-amber-200'
+                                  : 'bg-slate-100 text-slate-700 border-slate-200'
+                              }`}
+                            >
+                              Exp: {meta.expiryLabel}
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-slate-500 truncate mt-0.5">
                           {med.genericName && <span className="font-medium text-slate-600">{med.genericName} • </span>}
@@ -278,7 +293,14 @@ export default function MedicineSearchDropdown({
                         </div>
                       </div>
                       <div className="text-right shrink-0">
-                        <div className="font-bold text-emerald-600 text-sm">₹{med.sellingPrice || 0}</div>
+                        <div className="font-bold text-emerald-600 text-sm">
+                          ₹{meta.sellingPrice.toFixed(2)}
+                        </div>
+                        {meta.mrp > 0 && (
+                          <div className="text-[10px] font-semibold text-slate-500">
+                            MRP: ₹{meta.mrp.toFixed(2)}
+                          </div>
+                        )}
                         <div className={`text-[11px] font-semibold flex items-center justify-end ${stockVal > 0 ? 'text-slate-500' : 'text-rose-600'}`}>
                           {stockVal <= 0 ? (
                             <span className="flex items-center text-[10px] bg-rose-50 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded font-bold">

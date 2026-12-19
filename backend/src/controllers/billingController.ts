@@ -592,6 +592,39 @@ If any field cannot be found, use null or 0.`;
     }
   }
 
+  static async partialReturnBill(req: Request, res: Response, next: NextFunction) {
+    try {
+      const billId = Number(req.params.billId);
+      if (!Number.isInteger(billId) || billId <= 0) {
+        const error = new Error('Invalid billId format') as ApiError;
+        error.statusCode = 400;
+        throw error;
+      }
+
+      const authReq = req as AuthenticatedRequest;
+      const scopedPharmacyId = (authReq.user?.role || '').toUpperCase() === 'ADMIN'
+        ? undefined
+        : resolveScopedPharmacyId(authReq);
+
+      const updated = await BillingService.partialReturnBill(
+        billId,
+        {
+          items: Array.isArray(req.body?.items) ? req.body.items : [],
+          reason: req.body?.reason ? String(req.body.reason) : undefined,
+        },
+        scopedPharmacyId
+      );
+
+      res.json({
+        success: true,
+        message: 'Items returned and bill/selling updated successfully',
+        data: updated,
+      });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async markBillPaid(req: Request, res: Response, next: NextFunction) {
     try {
       const billId = Number(req.params.billId);

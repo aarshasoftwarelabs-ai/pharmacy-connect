@@ -222,6 +222,27 @@ export class BillingService {
   }
 
   /**
+   * Partial (or full) item-level return: restores returned qty to stock and updates bill selling/GST/profit
+   */
+  static async returnBillItems(
+    billId: number | string,
+    payload: { items: Array<{ billItemId: number; returnQty: number }>; reason?: string }
+  ): Promise<Bill & { returnSummary?: { refundAmount: number; newTotal: number; returnedItems: string[] } }> {
+    const response = await apiFetch(`${API_BASE_URL}/billing/${billId}/return`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+
+    const resData = await response.json();
+    if (!response.ok) {
+      throw new Error(resData.message || 'Failed to return selected items');
+    }
+
+    return resData.data;
+  }
+
+  /**
    * Mark an unpaid/udhar counter bill as PAID
    */
   static async markBillPaid(billId: number | string): Promise<Bill> {
