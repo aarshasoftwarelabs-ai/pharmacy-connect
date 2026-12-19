@@ -112,15 +112,18 @@ function renderPortalPage(options: {
   } = options;
 
   const planCatalog = [
-    { key: 'MONTHLY', tag: 'Starter' },
-    { key: 'HALF_YEARLY', tag: '6 Months' },
-    { key: 'YEARLY', tag: 'Most Popular' },
-    { key: 'LIFETIME', tag: 'One-Time' },
-    { key: 'MOBILE_YEARLY', tag: 'App Only' },
+    { key: 'MONTHLY', cardTitle: 'Monthly Pro', tag: 'Starter', periodLabel: '/ month', accessLabel: 'PC + Mobile POS' },
+    { key: 'HALF_YEARLY', cardTitle: 'Half-Yearly Pro', tag: '6 Months', periodLabel: '/ 6 months', accessLabel: 'PC + Mobile POS' },
+    { key: 'YEARLY', cardTitle: 'Yearly Pro', tag: 'Most Popular', periodLabel: '/ year', accessLabel: 'PC + Mobile POS' },
+    { key: 'LIFETIME', cardTitle: 'Founder Lifetime', tag: 'One-Time', periodLabel: 'lifetime', accessLabel: 'PC + Mobile POS' },
+    { key: 'MOBILE_YEARLY', cardTitle: 'Mobile-Only Pro', tag: 'App Only', periodLabel: '/ year', accessLabel: 'Mobile App Only' },
   ].map((item) => ({
     key: item.key,
+    cardTitle: item.cardTitle,
     tag: item.tag,
-    name: PLAN_NAMES[item.key] || item.key,
+    periodLabel: item.periodLabel,
+    accessLabel: item.accessLabel,
+    name: PLAN_NAMES[item.key] || item.cardTitle,
     months: PLAN_DURATIONS_MONTHS[item.key] ?? (item.key === 'LIFETIME' ? 120 : 1),
     price: PLAN_AMOUNTS_INR[item.key] ?? 0,
   }));
@@ -164,9 +167,10 @@ function renderPortalPage(options: {
       -webkit-font-smoothing: antialiased;
     }
     .page {
-      max-width: 1160px;
+      width: 100%;
+      max-width: 1520px;
       margin: 0 auto;
-      padding: 18px 20px 56px;
+      padding: 16px 22px 48px;
     }
     .hero {
       background: linear-gradient(125deg, #059669 0%, #0d9488 58%, #0f766e 100%);
@@ -391,23 +395,27 @@ function renderPortalPage(options: {
     .plan-grid {
       display: grid;
       grid-template-columns: repeat(5, minmax(0, 1fr));
-      gap: 10px;
-      margin-bottom: 14px;
+      gap: 12px;
+      margin-bottom: 16px;
     }
-    @media (max-width: 1020px) {
+    @media (max-width: 1100px) {
       .plan-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     }
-    @media (max-width: 640px) {
+    @media (max-width: 680px) {
       .plan-grid { grid-template-columns: 1fr; }
     }
     .plan-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: 126px;
       text-align: left;
-      padding: 11px 13px;
-      border-radius: 13px;
+      padding: 14px 15px;
+      border-radius: 14px;
       border: 1px solid #e2e8f0;
       background: #ffffff;
       cursor: pointer;
-      transition: all 0.15s;
+      transition: border-color 0.15s, background-color 0.15s, box-shadow 0.15s;
     }
     .plan-card:hover {
       border-color: #6ee7b7;
@@ -416,7 +424,7 @@ function renderPortalPage(options: {
     .plan-card.active {
       border-color: #059669;
       background: #ecfdf5;
-      box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.18);
+      box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.2);
     }
     .plan-top {
       display: flex;
@@ -425,14 +433,17 @@ function renderPortalPage(options: {
       gap: 8px;
     }
     .plan-name {
-      font-size: 12px;
+      font-size: 13px;
       font-weight: 800;
       color: #0f172a;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .plan-tag {
       font-size: 10px;
       font-weight: 800;
-      padding: 2px 7px;
+      padding: 3px 8px;
       border-radius: 999px;
       background: #ecfdf5;
       color: #047857;
@@ -445,16 +456,53 @@ function renderPortalPage(options: {
       color: #ffffff;
       border-color: #059669;
     }
+    .plan-price-row {
+      display: flex;
+      align-items: baseline;
+      gap: 5px;
+      margin-top: 10px;
+    }
     .plan-price {
-      font-size: 16px;
+      font-size: 21px;
       font-weight: 800;
       color: #0f172a;
-      margin-top: 4px;
+      letter-spacing: -0.3px;
+      line-height: 1.1;
     }
-    .plan-sub {
-      font-size: 11px;
+    .plan-period {
+      font-size: 12px;
+      font-weight: 600;
       color: #64748b;
-      margin-top: 1px;
+      white-space: nowrap;
+    }
+    .plan-foot {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid #f1f5f9;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 600;
+      color: #64748b;
+    }
+    .plan-card.active .plan-foot {
+      border-top-color: #bbf7d0;
+      color: #065f46;
+    }
+    .plan-code {
+      font-size: 10px;
+      font-weight: 700;
+      color: #64748b;
+      background: #f1f5f9;
+      padding: 2px 6px;
+      border-radius: 6px;
+      white-space: nowrap;
+    }
+    .plan-card.active .plan-code {
+      background: #d1fae5;
+      color: #047857;
     }
     .btn-primary {
       width: 100%;
@@ -1006,14 +1054,19 @@ function renderPortalPage(options: {
       function renderPlans() {
         planGridEl.innerHTML = BOOT.plans.map(function (p) {
           const active = p.key === selectedPlan;
-          const durText = p.key === 'LIFETIME' ? 'Lifetime Access' : (p.months + (p.months === 1 ? ' Month' : ' Months'));
           return '<button type="button" data-plan="' + p.key + '" class="plan-card' + (active ? ' active' : '') + '">'
             + '<div class="plan-top">'
-            + '<span class="plan-name">' + escapeText(p.name) + '</span>'
+            + '<span class="plan-name">' + escapeText(p.cardTitle || p.name) + '</span>'
             + '<span class="plan-tag">' + escapeText(p.tag) + '</span>'
             + '</div>'
-            + '<div class="plan-price">Rs. ' + Number(p.price).toLocaleString('en-IN') + '</div>'
-            + '<div class="plan-sub">' + escapeText(p.key) + ' &bull; ' + escapeText(durText) + '</div>'
+            + '<div class="plan-price-row">'
+            + '<span class="plan-price">&#8377;' + Number(p.price).toLocaleString('en-IN') + '</span>'
+            + '<span class="plan-period">' + escapeText(p.periodLabel || '') + '</span>'
+            + '</div>'
+            + '<div class="plan-foot">'
+            + '<span>' + escapeText(p.accessLabel || 'PC + Mobile POS') + '</span>'
+            + '<span class="plan-code">' + escapeText(p.key) + '</span>'
+            + '</div>'
             + '</button>';
         }).join('');
       }
