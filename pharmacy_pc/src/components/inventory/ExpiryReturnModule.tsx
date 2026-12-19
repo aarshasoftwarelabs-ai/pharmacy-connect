@@ -20,9 +20,11 @@ import {
   fetchDistributors, 
   createDistributorReturn, 
   fetchDistributorReturns,
+  updateDistributorReturnStatus,
   ExpiringMedicineItem, 
   Distributor, 
-  DistributorReturn 
+  DistributorReturn,
+  ReturnChallanStatus
 } from '../../services/distributorService';
 import { printReturnChallan } from '../../utils/printUtils';
 import { sendDistributorReturnWhatsApp } from '../../utils/whatsappUtils';
@@ -55,6 +57,8 @@ export default function ExpiryReturnModule({ fallbackMedicines = [], onStockUpda
   const [submittingReturn, setSubmittingReturn] = useState(false);
   const [returningKey, setReturningKey] = useState<string | null>(null);
   const [lastCreatedChallan, setLastCreatedChallan] = useState<DistributorReturn | null>(null);
+  const [updatingReturnId, setUpdatingReturnId] = useState<number | null>(null);
+  const [cnDrafts, setCnDrafts] = useState<Record<number, string>>({});
 
   const loadData = async () => {
     try {
@@ -228,7 +232,50 @@ export default function ExpiryReturnModule({ fallbackMedicines = [], onStockUpda
   const totalSelectedQty = selectedItemsList.reduce((sum, it) => sum + (it.quantity || 0), 0);
   const totalSelectedValue = selectedItemsList.reduce((sum, it) => sum + ((it.quantity || 0) * (it.purchasePrice || 0)), 0);
 
-  // Stats
+  const pendingReturnsTotal = returnHistory
+    .filter((c) => (c.status || 'PENDING') === 'PENDING' || c.status === 'PICKED_UP')
+    .reduce((sum, c) => sum + (Number(c.totalAmount) || 0), 0);
+  const settledReturnsTotal = returnHistory
+    .filter((c) => c.status === 'SETTLED' || c.status === 'CREDITED')
+    .reduce((sum, c) => sum + (Number(c.totalAmount) || 0), 0);
+
+  const handleUpdateChallanStatus = async (
+    challan: DistributorReturn,
+    nextStatus: ReturnChallanStatus,
+    creditNoteOverride?: string
+  ) => {
+    try {
+      setError(null);
+      setUpdatingReturnId(challan.id);
+      const cnToSend = creditNoteOverride !== undefined ? creditNoteOverride : cnDrafts[challan.id];
+      const updated = await updateDistributorReturnStatus(challan.id, {
+        status: nextStatus,
+        ...(cnToSend !== undefined ? { creditNoteNumber: cnToSend } : {}),
+      });
+      setReturnHistory((prev) =>
+        prev.map((row) =>
+          row.id === challan.id
+            ? {
+                ...row,
+                status: updated.status || nextStatus,
+                creditNoteNumber: updated.creditNoteNumber ?? (cnToSend !== undefined ? cnToSend : row.creditNoteNumber),
+              }
+            : row
+        )
+      );
+    } catch (err: any) {
+      setError(err.message || 'Failed to update return challan status');
+    } finally {
+      setUpdatingReturnId(null);
+    }
+  };
+
+  const getChallanStatusBadgeClass = (status?: string) => {
+    const s = (status || 'PENDING').toUpperCase();
+    if (s === 'SETTLED' || s === 'CREDITED') return 'bg-emerald-100 text-emerald-800 border border-emerald-200';
+    if (s === 'PICKED_UP') return 'bg-blue-100 text-blue-800 border border-blue-200';
+    return 'bg-amber-100 text-amber-800 border border-amber-200';
+  };
   const expiredCount = expiringList.filter(m => m.daysRemaining <= 0).length;
   const expiredValue = expiringList.filter(m => m.daysRemaining <= 0).reduce((s, m) => s + (m.quantity * m.purchasePrice), 0);
   const critical30Count = expiringList.filter(m => m.daysRemaining > 0 && m.daysRemaining <= 30).length;
@@ -804,9 +851,19 @@ export default function ExpiryReturnModule({ fallbackMedicines = [], onStockUpda
       ) : (
         /* Return Challans History View */
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="p-4 border-b border-slate-100 bg-slate-50 flex justify-between items-center">
-            <h4 className="font-bold text-slate-800 text-sm">Past Return Slips (Debit Notes)</h4>
-            <span className="text-xs text-slate-500">{returnHistory.length} Recorded Returns</span>
+          <div className="p-4 border-b border-slate-100 bg-slate-50 flex flex-wrap justify-between items-center gap-3">
+            <div>
+              <h4 className="font-bold text-slate-800 text-sm">Past Return Slips (Debit Notes)</h4>
+              <span className="text-xs text-slate-500">{returnHistory.length} Recorded Returns</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="px-3 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-800 font-bold">
+                Pending / In Transit: ₹{pendingReturnsTotal.toFixed(2)}
+              </span>
+              <span className="px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 font-bold">
+                Settled / Credited: ₹{settledReturnsTotal.toFixed(2)}
+              </span>
+            </div>
           </div>
 
           {returnHistory.length === 0 ? (
@@ -817,60 +874,125 @@ export default function ExpiryReturnModule({ fallbackMedicines = [], onStockUpda
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
-              {returnHistory.map(challan => (
-                <div key={challan.id} className="p-5 hover:bg-slate-50 transition-colors flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                  <div>
-                    <div className="flex items-center gap-2 mb-1">
-                      <span className="font-extrabold text-slate-900 text-base">{challan.challanNumber}</span>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 uppercase">
-                        {challan.status}
-                      </span>
+              {returnHistory.map(challan => {
+                const st = (challan.status || 'PENDING').toUpperCase() as ReturnChallanStatus;
+                const isUpdating = updatingReturnId === challan.id;
+                const cnVal = cnDrafts[challan.id] !== undefined ? cnDrafts[challan.id] : (challan.creditNoteNumber || '');
+
+                return (
+                  <div key={challan.id} className="p-5 hover:bg-slate-50 transition-colors flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2 mb-1">
+                        <span className="font-extrabold text-slate-900 text-base">{challan.challanNumber}</span>
+                        <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase ${getChallanStatusBadgeClass(st)}`}>
+                          {st.replace('_', ' ')}
+                        </span>
+                        {challan.creditNoteNumber && (
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                            CN: {challan.creditNoteNumber}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs font-semibold text-slate-600">
+                        Distributor: <strong className="text-slate-900">{challan.distributorName || challan.supplierName || 'General Agency'}</strong>
+                      </p>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Date: {new Date(challan.returnDate || challan.createdAt).toLocaleDateString()} • {challan.items?.length || 0} Products ({challan.totalItems} Units)
+                      </p>
                     </div>
-                    <p className="text-xs font-semibold text-slate-600">
-                      Distributor: <strong className="text-slate-900">{challan.distributorName || challan.supplierName || 'General Agency'}</strong>
-                    </p>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      Date: {new Date(challan.returnDate || challan.createdAt).toLocaleDateString()} • {challan.items?.length || 0} Products ({challan.totalItems} Units)
-                    </p>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-2.5 self-end sm:self-auto">
-                    <div className="text-right mr-1">
-                      <span className="text-xs font-bold text-slate-400 uppercase">Debit Amount</span>
-                      <p className="text-lg font-black text-slate-900">₹{Number(challan.totalAmount).toFixed(2)}</p>
+                    <div className="flex flex-wrap items-center gap-2 self-end lg:self-auto">
+                      <div className="text-right mr-2">
+                        <span className="text-xs font-bold text-slate-400 uppercase">Debit Amount</span>
+                        <p className="text-lg font-black text-slate-900">₹{Number(challan.totalAmount).toFixed(2)}</p>
+                      </div>
+
+                      {/* 1-Click Inline Status Dropdown + Credit Note */}
+                      <select
+                        aria-label={`Status for ${challan.challanNumber}`}
+                        value={st}
+                        disabled={isUpdating}
+                        onChange={(e) => void handleUpdateChallanStatus(challan, e.target.value as ReturnChallanStatus)}
+                        className="px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500 disabled:opacity-50"
+                      >
+                        <option value="PENDING">Pending</option>
+                        <option value="PICKED_UP">Picked Up</option>
+                        <option value="CREDITED">Credited</option>
+                        <option value="SETTLED">Settled</option>
+                      </select>
+
+                      <input
+                        type="text"
+                        aria-label={`Credit Note for ${challan.challanNumber}`}
+                        placeholder="Credit Note #"
+                        value={cnVal}
+                        onChange={(e) => setCnDrafts((prev) => ({ ...prev, [challan.id]: e.target.value }))}
+                        className="w-28 px-2.5 py-2 bg-white border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      />
+
+                      {st === 'PENDING' ? (
+                        <button
+                          type="button"
+                          disabled={isUpdating}
+                          onClick={() => void handleUpdateChallanStatus(challan, 'PICKED_UP')}
+                          className="flex items-center px-3 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold text-xs transition-colors disabled:opacity-50"
+                        >
+                          {isUpdating ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <CheckCircle2 className="w-3.5 h-3.5 mr-1" />}
+                          Picked Up
+                        </button>
+                      ) : st === 'PICKED_UP' ? (
+                        <button
+                          type="button"
+                          disabled={isUpdating}
+                          onClick={() => void handleUpdateChallanStatus(challan, 'SETTLED', cnVal)}
+                          className="flex items-center px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl font-bold text-xs transition-colors disabled:opacity-50"
+                        >
+                          {isUpdating ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <CheckCircle2 className="w-3.5 h-3.5 mr-1" />}
+                          Mark Settled
+                        </button>
+                      ) : cnDrafts[challan.id] !== undefined && cnDrafts[challan.id] !== (challan.creditNoteNumber || '') ? (
+                        <button
+                          type="button"
+                          disabled={isUpdating}
+                          onClick={() => void handleUpdateChallanStatus(challan, st, cnVal)}
+                          className="flex items-center px-3 py-2 bg-slate-800 hover:bg-slate-900 text-white rounded-xl font-bold text-xs transition-colors disabled:opacity-50"
+                        >
+                          Save CN
+                        </button>
+                      ) : null}
+
+                      <button
+                        type="button"
+                        onClick={() => sendDistributorReturnWhatsApp({
+                          distributorName: challan.distributorName || challan.supplierName,
+                          distributorPhone: challan.distributorPhone,
+                          challanNumber: challan.challanNumber,
+                          reasonLabel: challan.reason,
+                          items: (challan.items || []).map((it) => ({
+                            medicineName: it.medicineName,
+                            batchNumber: it.batchNumber,
+                            expiryDate: it.expiryDate,
+                            quantity: it.quantity,
+                            purchasePrice: it.purchasePrice,
+                          })),
+                        })}
+                        className="flex items-center px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-xl font-bold text-xs transition-colors border border-emerald-200"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5 mr-1.5" />
+                        Send WhatsApp
+                      </button>
+
+                      <button
+                        onClick={() => printReturnChallan(challan)}
+                        className="flex items-center px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl font-bold text-xs transition-colors border border-indigo-200"
+                      >
+                        <Printer className="w-3.5 h-3.5 mr-1.5" />
+                        Print Slip
+                      </button>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => sendDistributorReturnWhatsApp({
-                        distributorName: challan.distributorName || challan.supplierName,
-                        distributorPhone: challan.distributorPhone,
-                        challanNumber: challan.challanNumber,
-                        reasonLabel: challan.reason,
-                        items: (challan.items || []).map((it) => ({
-                          medicineName: it.medicineName,
-                          batchNumber: it.batchNumber,
-                          expiryDate: it.expiryDate,
-                          quantity: it.quantity,
-                          purchasePrice: it.purchasePrice,
-                        })),
-                      })}
-                      className="flex items-center px-3 py-2 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 rounded-xl font-bold text-xs transition-colors border border-emerald-200"
-                    >
-                      <MessageCircle className="w-3.5 h-3.5 mr-1.5" />
-                      Send WhatsApp
-                    </button>
-
-                    <button
-                      onClick={() => printReturnChallan(challan)}
-                      className="flex items-center px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl font-bold text-xs transition-colors border border-indigo-200"
-                    >
-                      <Printer className="w-3.5 h-3.5 mr-1.5" />
-                      Print Slip
-                    </button>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

@@ -455,4 +455,38 @@ export class DistributorService {
     const result = await pool.query(query, [pharmacyId]);
     return result.rows;
   }
+
+  // Update return challan status (PENDING -> PICKED_UP -> CREDITED / SETTLED) & optional Credit Note number
+  static async updateReturnChallanStatus(
+    pharmacyId: number,
+    returnId: number,
+    data: { status: string; creditNoteNumber?: string }
+  ) {
+    const allowed = new Set(['PENDING', 'PICKED_UP', 'CREDITED', 'SETTLED']);
+    const nextStatus = String(data.status || '').trim().toUpperCase();
+    if (!allowed.has(nextStatus)) {
+      const err: any = new Error('Invalid status. Allowed: PENDING, PICKED_UP, CREDITED, SETTLED');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const hasCn = data.creditNoteNumber !== undefined;
+    const cnVal = hasCn && data.creditNoteNumber ? data.creditNoteNumber.trim() || null : null;
+
+    const result = await pool.query(
+      `UPDATE distributor_returns
+       SET status = $1,
+           credit_note_number = CASE WHEN $2::boolean THEN $3 ELSE credit_note_number END,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $4 AND pharmacy_id = $5
+       RETURNING id, challan_number as "challanNumber", return_date as "returnDate",
+                 total_items as "totalItems", total_amount as "totalAmount", status,
+                 credit_note_number as "creditNoteNumber", reason, created_at as "createdAt",
+                 updated_at as "updatedAt"`,
+      [nextStatus, hasCn, cnVal, returnId, pharmacyId]
+    );
+
+    if (result.rows.length === 0) return null;
+    return result.rows[0];
+  }
 }

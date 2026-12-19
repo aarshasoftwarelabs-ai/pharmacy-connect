@@ -93,4 +93,24 @@ export class DistributorController {
       res.status(error.statusCode || 500).json({ error: error.message });
     }
   }
+
+  static async updateReturnChallanStatus(req: AuthenticatedRequest, res: Response) {
+    try {
+      const pharmacyId = resolveScopedPharmacyId(req as any);
+      const returnId = Number(req.params.id);
+      if (!Number.isInteger(returnId) || returnId <= 0) {
+        return res.status(400).json({ error: 'Invalid return challan ID' });
+      }
+      const updated = await DistributorService.updateReturnChallanStatus(pharmacyId, returnId, {
+        status: req.body?.status,
+        creditNoteNumber: req.body?.creditNoteNumber,
+      });
+      if (!updated) {
+        return res.status(404).json({ error: 'Return challan not found' });
+      }
+      res.json(updated);
+    } catch (error: any) {
+      res.status(error.statusCode || 500).json({ error: error.message });
+    }
+  }
 }

@@ -210,3 +210,20 @@ export const fetchDistributorReturns = async (): Promise<DistributorReturn[]> =>
   return response.json();
 };
 
+export type ReturnChallanStatus = 'PENDING' | 'PICKED_UP' | 'CREDITED' | 'SETTLED';
+
+export const updateDistributorReturnStatus = async (
+  returnId: number,
+  data: { status: ReturnChallanStatus; creditNoteNumber?: string }
+): Promise<DistributorReturn> => {
+  const response = await apiFetch(`${API_BASE_URL}/distributors/returns/${returnId}/status`, {
+    method: 'PATCH',
+    body: JSON.stringify(data),
+  });
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.error || 'Failed to update return challan status');
+  }
+  return response.json();
+};
+

@@ -12,6 +12,7 @@ router.post('/', requirePermission('SUPPLIERS_CREATE'), DistributorController.cr
 router.get('/expiring-medicines', requirePermission('INVENTORY_VIEW'), DistributorController.getExpiringMedicines);
 router.get('/returns', requirePermission('SUPPLIERS_VIEW'), DistributorController.getReturnChallans);
 router.post('/returns', requirePermission('INVENTORY_ADJUST'), DistributorController.createReturnChallan);
+router.patch('/returns/:id/status', requirePermission('INVENTORY_ADJUST'), DistributorController.updateReturnChallanStatus);
 router.put('/:id', requirePermission('SUPPLIERS_EDIT'), DistributorController.updateDistributor);
 router.delete('/:id', requirePermission('SUPPLIERS_DEACTIVATE'), DistributorController.deleteDistributor);
 

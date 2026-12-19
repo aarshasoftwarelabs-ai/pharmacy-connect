@@ -824,6 +824,7 @@ export const printReturnChallan = (challan: any, defaultPharmacyName = 'DavaSetu
             <p style="margin: 3px 0; font-size: 13px; font-weight: bold; color: #dc2626;">(Expiry / Breakage Debit Note)</p>
             <p style="margin: 3px 0; font-size: 12px;">Challan No: <strong>${challan.challanNumber}</strong></p>
             <p style="margin: 3px 0; font-size: 12px;">Date: ${new Date(challan.returnDate || challan.createdAt).toLocaleDateString()}</p>
+            <p style="margin: 3px 0; font-size: 12px;">Status: <strong>${challan.status || 'PENDING'}</strong>${challan.creditNoteNumber ? ` • CN #: <strong>${challan.creditNoteNumber}</strong>` : ''}</p>
           </div>
         </div>
 
