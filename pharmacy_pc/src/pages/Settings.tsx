@@ -657,9 +657,11 @@ export default function Settings() {
                         <span className="font-extrabold">{subSummary.planName || 'Active Plan'}</span>
                         {subSummary.planType !== 'LIFETIME' && (
                           <span className="ml-1.5 font-semibold opacity-85">
-                            {subSummary.daysRemaining > 0
-                              ? `• ${subSummary.daysRemaining} Days Left`
-                              : '• Expired'}
+                            {subSummary.status === 'GRACE_PERIOD'
+                              ? `• ${subSummary.daysRemaining} Grace Day${subSummary.daysRemaining === 1 ? '' : 's'} Left (Billing Open)`
+                              : subSummary.daysRemaining > 0
+                                ? `• ${subSummary.daysRemaining} Days Left`
+                                : '• Expired'}
                             {subSummary.subscriptionEndDate
                               ? ` (Valid till ${new Date(subSummary.subscriptionEndDate).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })})`
                               : ''}

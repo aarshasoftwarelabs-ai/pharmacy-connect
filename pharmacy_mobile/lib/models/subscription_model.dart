@@ -56,7 +56,7 @@ class SubscriptionModel {
       planType: plan,
       planName: plan == 'MOBILE_YEARLY'
           ? 'Mobile-Only Pro (1-Year Pass)'
-          : (json['planName']?.toString() ?? '14-Day Free Trial'),
+          : (json['planName']?.toString() ?? '7-Day Free Trial'),
       trialStartDate: json['trialStartDate']?.toString(),
       subscriptionEndDate: json['subscriptionEndDate']?.toString(),
       daysRemaining: json['daysRemaining'] is int ? json['daysRemaining'] : int.tryParse(json['daysRemaining']?.toString() ?? '0') ?? 0,
@@ -77,9 +77,9 @@ class SubscriptionModel {
       pharmacyId: pharmacyId,
       pharmacyName: name,
       planType: 'FREE_TRIAL',
-      planName: '14-Day Free Trial',
-      daysRemaining: 14,
-      rawDaysRemaining: 14,
+      planName: '7-Day Free Trial',
+      daysRemaining: 7,
+      rawDaysRemaining: 7,
       status: 'TRIAL',
       canBill: true,
       isMobileOnly: false,

@@ -864,6 +864,7 @@ function renderPortalPage(options: {
             </div>
             <div style="display:flex;align-items:center;gap:8px;">
               <span class="status-pill st-trial" id="previewStatusBadge">Pending Check</span>
+              <button type="button" id="extendGraceBtn" class="btn-outline hidden" style="padding:6px 11px;font-size:11px;border-radius:9px;">+7d Free Extend</button>
               <button type="button" id="lockStoreBtn" class="btn-danger-outline hidden">Lock Store</button>
             </div>
           </div>
@@ -985,6 +986,7 @@ function renderPortalPage(options: {
       const toggleKeyBtn = document.getElementById('toggleKeyBtn');
       const pharmacyIdEl = document.getElementById('pharmacyId');
       const verifyStoreBtn = document.getElementById('verifyStoreBtn');
+      const extendGraceBtn = document.getElementById('extendGraceBtn');
       const lockStoreBtn = document.getElementById('lockStoreBtn');
       const planSelectEl = document.getElementById('planSelect');
       const planGridEl = document.getElementById('planGrid');
@@ -1092,6 +1094,11 @@ function renderPortalPage(options: {
         previewStoreMeta.textContent = infoParts.join(' • ');
         previewStatusBadge.textContent = store.status;
         previewStatusBadge.className = 'status-pill ' + statusClass(store.status);
+        if (store.planType !== 'LIFETIME') {
+          extendGraceBtn.classList.remove('hidden');
+        } else {
+          extendGraceBtn.classList.add('hidden');
+        }
         if (store.canBill) {
           lockStoreBtn.classList.remove('hidden');
         } else {
@@ -1306,6 +1313,30 @@ function renderPortalPage(options: {
         tabStoresBtn.classList.remove('active');
         paymentsPane.classList.remove('hidden');
         storesPane.classList.add('hidden');
+      });
+
+      extendGraceBtn.addEventListener('click', async function () {
+        const key = (adminKeyEl.value || '').trim();
+        const id = Number(pharmacyIdEl.value);
+        if (!key || !id) return;
+        if (!window.confirm('Extend Store ID #' + id + ' free access by +7 days (plus 7-day grace)?')) return;
+        showError('');
+        try {
+          const resp = await fetch('/admin/license/api/extend-grace', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'x-admin-key': key },
+            body: JSON.stringify({ pharmacyId: id, days: 7 }),
+          });
+          const data = await resp.json();
+          if (!resp.ok || !data.success) {
+            showError(data.message || 'Failed to extend trial.');
+            return;
+          }
+          setPreviewStore(data.store);
+          loadOverview(true);
+        } catch (err) {
+          showError('Network error while extending trial.');
+        }
       });
 
       lockStoreBtn.addEventListener('click', async function () {
@@ -1552,6 +1583,26 @@ router.post('/admin/license/api/lock', strictAuthLimiter, async (req: Request, r
     return;
   }
   const result = await PharmacyService.lockStoreLicense(pharmacyId);
+  if (!result) {
+    res.status(404).json({ success: false, message: `Store ID #${pharmacyId} not found.` });
+    return;
+  }
+  const { pharmacy, summary } = result;
+  res.json({
+    success: true,
+    store: formatAdminStorePayload(pharmacy, summary),
+  });
+});
+
+router.post('/admin/license/api/extend-grace', strictAuthLimiter, async (req: Request, res: Response) => {
+  if (!verifyAdminRequest(req, res)) return;
+  const pharmacyId = Number(req.body?.pharmacyId);
+  const days = req.body?.days !== undefined ? Number(req.body.days) : 7;
+  if (!Number.isInteger(pharmacyId) || pharmacyId <= 0) {
+    res.status(400).json({ success: false, message: 'Invalid Store ID.' });
+    return;
+  }
+  const result = await PharmacyService.extendTrialDaysForStore(pharmacyId, Number.isFinite(days) ? days : 7);
   if (!result) {
     res.status(404).json({ success: false, message: `Store ID #${pharmacyId} not found.` });
     return;

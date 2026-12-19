@@ -15,7 +15,7 @@ class SubscriptionProvider extends ChangeNotifier {
   bool get isExpired => _subscription?.isExpired ?? false;
   bool get isExpiringSoon => _subscription?.isExpiringSoon ?? false;
   bool get canBill => _subscription?.canBill ?? true;
-  int get daysRemaining => _subscription?.daysRemaining ?? 14;
+  int get daysRemaining => _subscription?.daysRemaining ?? 7;
 
   void clearSessionData() {
     _subscription = null;

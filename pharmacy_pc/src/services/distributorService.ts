@@ -139,6 +139,11 @@ export interface ExpiringMedicineItem {
   sellingPrice: number;
   daysRemaining: number;
   expiryStatus: 'EXPIRED' | 'CRITICAL_30' | 'WARNING_60' | 'UPCOMING_90';
+  supplierId?: number | null;
+  distributorId?: number | null;
+  distributorName?: string | null;
+  distributorPhone?: string | null;
+  lastInvoiceNumber?: string | null;
 }
 
 export interface DistributorReturnItem {
@@ -166,6 +171,7 @@ export interface DistributorReturn {
   createdAt: string;
   distributorName?: string;
   supplierName?: string;
+  distributorPhone?: string | null;
   items: DistributorReturnItem[];
 }
 

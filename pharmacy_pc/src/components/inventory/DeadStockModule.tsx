@@ -18,10 +18,14 @@ import {
   X,
   MessageCircle,
   Sparkles,
-  Ban
+  Ban,
+  Building2
 } from 'lucide-react';
 import { fetchDeadStock, DeadStockItem, DeadStockResponse } from '../../services/medicineService';
+import { fetchDistributors, createDistributorReturn, Distributor } from '../../services/distributorService';
 import { PharmacyProfile } from '../../services/pharmacyService';
+import { printReturnChallan } from '../../utils/printUtils';
+import { sendDistributorReturnWhatsApp } from '../../utils/whatsappUtils';
 
 function readStoredPharmacyId(): number {
   try {
@@ -46,11 +50,21 @@ export default function DeadStockModule({ pharmacy, onOpenReturnModule }: DeadSt
   const [filterMode, setFilterMode] = useState<'ALL' | 'CRITICAL_90' | 'WARNING_60' | 'NEAR_EXPIRY'>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
+  const [agencyFilter, setAgencyFilter] = useState('ALL');
+  const [distributors, setDistributors] = useState<Distributor[]>([]);
 
   // WhatsApp Clearance Modal State
   const [clearanceMed, setClearanceMed] = useState<DeadStockItem | null>(null);
   const [discountPercent, setDiscountPercent] = useState<number>(20);
   const [copiedText, setCopiedText] = useState(false);
+
+  // Return / Send Dead Stock to Agency Modal State
+  const [returnMed, setReturnMed] = useState<DeadStockItem | null>(null);
+  const [returnDistributorId, setReturnDistributorId] = useState<number | ''>('');
+  const [returnQty, setReturnQty] = useState<number>(1);
+  const [returnReason, setReturnReason] = useState<string>('DEAD_STOCK_NON_MOVING');
+  const [submittingReturn, setSubmittingReturn] = useState(false);
+  const [returnSuccessMsg, setReturnSuccessMsg] = useState<string | null>(null);
 
   const getFrozenKey = () => `frozen_reorder_medicine_ids_${pharmacy?.id || readStoredPharmacyId()}`;
 
@@ -68,8 +82,12 @@ export default function DeadStockModule({ pharmacy, onOpenReturnModule }: DeadSt
     try {
       setLoading(true);
       setError(null);
-      const res = await fetchDeadStock(30); // 30+ days inactivity
+      const [res, distList] = await Promise.all([
+        fetchDeadStock(30), // 30+ days inactivity
+        fetchDistributors().catch(() => [] as Distributor[]),
+      ]);
       setData(res);
+      setDistributors(distList);
     } catch (err: any) {
       console.error(err);
       setError(err.message || 'Failed to load dead stock report');
@@ -116,10 +134,85 @@ export default function DeadStockModule({ pharmacy, onOpenReturnModule }: DeadSt
     // Category filter
     if (categoryFilter !== 'ALL' && item.category !== categoryFilter) return false;
 
+    // Agency filter
+    if (agencyFilter !== 'ALL') {
+      if (agencyFilter === 'UNLINKED' && item.distributorName) return false;
+      if (agencyFilter !== 'UNLINKED' && item.distributorName !== agencyFilter) return false;
+    }
+
     return true;
   });
 
   const categories = Array.from(new Set((data?.items || []).map(it => it.category).filter(Boolean)));
+  const agencies = Array.from(
+    new Set((data?.items || []).map(it => it.distributorName).filter((v): v is string => Boolean(v && v.trim())))
+  ).sort();
+
+  const openDeadStockReturnModal = (item: DeadStockItem) => {
+    setReturnMed(item);
+    setReturnQty(Math.max(1, item.currentStock));
+    setReturnReason(item.isExpired ? 'EXPIRED_STOCK' : item.isNearExpiry ? 'NEAR_EXPIRY' : 'DEAD_STOCK_NON_MOVING');
+    if (item.distributorId && distributors.some(d => d.id === item.distributorId)) {
+      setReturnDistributorId(item.distributorId);
+    } else if (item.distributorName) {
+      const matched = distributors.find(d => d.name.trim().toLowerCase() === item.distributorName!.trim().toLowerCase());
+      setReturnDistributorId(matched ? matched.id : '');
+    } else {
+      setReturnDistributorId('');
+    }
+  };
+
+  const handleConfirmDeadStockReturn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!returnMed || returnQty <= 0) return;
+
+    const chosenDist = distributors.find(d => d.id === Number(returnDistributorId));
+    try {
+      setSubmittingReturn(true);
+      const challanNumber = `RET-${Date.now().toString().slice(-6)}`;
+      const expiryIso = returnMed.nearestExpiry
+        ? String(returnMed.nearestExpiry).split('T')[0]
+        : new Date().toISOString().split('T')[0];
+
+      const result = await createDistributorReturn({
+        distributorId: chosenDist ? chosenDist.id : undefined,
+        supplierId: !chosenDist && returnMed.supplierId ? returnMed.supplierId : undefined,
+        challanNumber,
+        returnDate: new Date().toISOString().split('T')[0],
+        reason: returnReason,
+        items: [{
+          medicineId: returnMed.id,
+          batchId: returnMed.nearestBatchId || 0,
+          medicineName: returnMed.name,
+          batchNumber: returnMed.nearestBatchNumber || 'ALL-BATCHES',
+          expiryDate: expiryIso,
+          quantity: Math.min(returnQty, returnMed.currentStock),
+          purchasePrice: returnMed.purchasePrice,
+          reason: returnReason,
+        }],
+      });
+
+      const printData = {
+        ...result,
+        distributorName: chosenDist?.name || returnMed.distributorName || 'Distributor Agency',
+      };
+
+      setReturnSuccessMsg(`Return Challan #${challanNumber} created for ${returnMed.name}! Stock updated.`);
+      setReturnMed(null);
+      await loadDeadStockData();
+
+      setTimeout(() => {
+        if (window.confirm('Return Challan saved! Would you like to print the return slip now?')) {
+          printReturnChallan(printData);
+        }
+      }, 250);
+      setTimeout(() => setReturnSuccessMsg(null), 5000);
+    } catch (err: any) {
+      alert(err.message || 'Failed to create distributor return challan');
+    } finally {
+      setSubmittingReturn(false);
+    }
+  };
 
   const handlePrintSheet = () => {
     const printWindow = window.open('', '_blank');
@@ -424,6 +517,18 @@ export default function DeadStockModule({ pharmacy, onOpenReturnModule }: DeadSt
               />
             </div>
 
+            <select
+              value={agencyFilter}
+              onChange={e => setAgencyFilter(e.target.value)}
+              className="px-3 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="ALL">All Agencies</option>
+              {agencies.map(ag => (
+                <option key={ag} value={ag}>{ag}</option>
+              ))}
+              <option value="UNLINKED">Unlinked Stock</option>
+            </select>
+
             {categories.length > 0 && (
               <select
                 value={categoryFilter}
@@ -440,6 +545,12 @@ export default function DeadStockModule({ pharmacy, onOpenReturnModule }: DeadSt
         </div>
 
         {/* Table Content */}
+        {returnSuccessMsg && (
+          <div className="m-4 p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl text-xs font-bold flex items-center gap-2">
+            <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{returnSuccessMsg}</span>
+          </div>
+        )}
         {loading ? (
           <div className="p-16 flex flex-col items-center justify-center text-slate-400">
             <Loader2 className="w-8 h-8 animate-spin text-red-500 mb-3" />
@@ -466,6 +577,7 @@ export default function DeadStockModule({ pharmacy, onOpenReturnModule }: DeadSt
               <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider">
                 <tr>
                   <th className="px-5 py-3.5">Medicine Name</th>
+                  <th className="px-5 py-3.5">Distributor / Agency</th>
                   <th className="px-5 py-3.5 text-center">Inactivity</th>
                   <th className="px-5 py-3.5 text-center">Stock</th>
                   <th className="px-5 py-3.5 text-right">Blocked Capital</th>
@@ -511,6 +623,25 @@ export default function DeadStockModule({ pharmacy, onOpenReturnModule }: DeadSt
                             </div>
                           </div>
                         </div>
+                      </td>
+
+                      {/* Distributor / Agency */}
+                      <td className="px-5 py-4">
+                        {item.distributorName ? (
+                          <div>
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                              <Building2 className="w-3 h-3 text-emerald-600 shrink-0" />
+                              {item.distributorName}
+                            </span>
+                            {(item.lastInvoiceNumber || item.distributorPhone) && (
+                              <div className="text-[10px] text-slate-400 mt-1 pl-1">
+                                {[item.lastInvoiceNumber ? `Inv: ${item.lastInvoiceNumber}` : null, item.distributorPhone].filter(Boolean).join(' • ')}
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 font-medium">Not linked</span>
+                        )}
                       </td>
 
                       {/* Inactivity Badge */}
@@ -577,7 +708,18 @@ export default function DeadStockModule({ pharmacy, onOpenReturnModule }: DeadSt
 
                       {/* Smart Actions */}
                       <td className="px-5 py-4 text-center">
-                        <div className="flex items-center justify-center gap-2">
+                        <div className="flex items-center justify-center gap-1.5">
+                          {/* Return / Exchange to Distributor */}
+                          <button
+                            type="button"
+                            onClick={() => openDeadStockReturnModal(item)}
+                            className="px-2.5 py-1.5 bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 rounded-lg text-xs font-bold transition-all flex items-center gap-1 shadow-sm"
+                            title="Return or send dead stock list to Distributor / Agency"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5 text-rose-600" />
+                            Return
+                          </button>
+
                           {/* WhatsApp Clearance Promo */}
                           <button
                             type="button"
@@ -701,6 +843,129 @@ export default function DeadStockModule({ pharmacy, onOpenReturnModule }: DeadSt
                 </button>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+      {/* Return Dead Stock to Agency Modal */}
+      {returnMed && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/65 backdrop-blur-sm" onClick={() => setReturnMed(null)}>
+          <div className="bg-white rounded-3xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200" onClick={e => e.stopPropagation()}>
+            <div className="p-5 bg-gradient-to-r from-rose-600 to-red-600 text-white flex justify-between items-center">
+              <div>
+                <span className="text-[11px] uppercase tracking-wider font-bold text-rose-100">Dead Stock Return / Exchange</span>
+                <h4 className="text-lg font-black">Send Stock Back to Distributor</h4>
+              </div>
+              <button type="button" onClick={() => setReturnMed(null)} className="p-1.5 text-white/80 hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmDeadStockReturn} className="p-6 space-y-4">
+              <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-200 flex justify-between items-center gap-3">
+                <div>
+                  <div className="font-bold text-slate-900 text-sm">{returnMed.name} {returnMed.strength || ''}</div>
+                  <div className="text-xs text-slate-500 mt-0.5">
+                    Stock: <strong>{returnMed.currentStock} Units</strong>
+                    {returnMed.nearestBatchNumber ? ` • Batch: ${returnMed.nearestBatchNumber}` : ''}
+                    {returnMed.lastInvoiceNumber ? ` • Inv: ${returnMed.lastInvoiceNumber}` : ''}
+                  </div>
+                </div>
+                <div className="text-right shrink-0">
+                  <div className="text-[11px] text-slate-400 font-semibold">Cost / Unit</div>
+                  <div className="text-sm font-extrabold text-slate-900">₹{returnMed.purchasePrice.toFixed(2)}</div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                  Distributor / Agency
+                </label>
+                <select
+                  value={returnDistributorId}
+                  onChange={e => setReturnDistributorId(Number(e.target.value) || '')}
+                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-rose-500"
+                  required={!returnMed.supplierId}
+                >
+                  <option value="">{returnMed.distributorName ? `-- Use Linked: ${returnMed.distributorName} --` : '-- Choose Distributor Agency --'}</option>
+                  {distributors.map(d => (
+                    <option key={d.id} value={d.id}>
+                      {d.name} {d.whatsappNumber ? `(${d.whatsappNumber})` : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                    Return Quantity
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={Math.max(1, returnMed.currentStock)}
+                    value={returnQty}
+                    onChange={e => setReturnQty(Math.max(1, Math.min(returnMed.currentStock, Number(e.target.value) || 1)))}
+                    className="w-full px-3.5 py-2 bg-slate-50 border border-slate-200 rounded-xl text-sm font-bold focus:outline-none focus:ring-2 focus:ring-rose-500"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                    Reason
+                  </label>
+                  <select
+                    value={returnReason}
+                    onChange={e => setReturnReason(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-rose-500"
+                  >
+                    <option value="DEAD_STOCK_NON_MOVING">Dead / Non-Moving Stock</option>
+                    <option value="NEAR_EXPIRY">Near Expiry Exchange</option>
+                    <option value="EXPIRED_STOCK">Expired Stock Return</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between px-4 py-3 bg-rose-50 border border-rose-200 rounded-xl text-xs">
+                <span className="font-bold text-rose-800">Estimated Debit / Credit Claim:</span>
+                <span className="text-base font-black text-rose-700">₹{(returnQty * returnMed.purchasePrice).toFixed(2)}</span>
+              </div>
+
+              <div className="flex flex-wrap gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const dist = distributors.find(d => d.id === Number(returnDistributorId));
+                    sendDistributorReturnWhatsApp({
+                      distributorName: dist?.name || returnMed.distributorName,
+                      distributorPhone: dist?.whatsappNumber || returnMed.distributorPhone,
+                      pharmacyName: pharmacy?.name,
+                      reasonLabel: returnReason,
+                      items: [{
+                        medicineName: returnMed.name,
+                        batchNumber: returnMed.nearestBatchNumber || undefined,
+                        expiryDate: returnMed.nearestExpiry || undefined,
+                        quantity: returnQty,
+                        purchasePrice: returnMed.purchasePrice,
+                        lastInvoiceNumber: returnMed.lastInvoiceNumber,
+                      }],
+                    });
+                  }}
+                  className="py-2.5 px-4 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl text-xs shadow-sm flex items-center justify-center gap-1.5"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Send on WhatsApp
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingReturn}
+                  className="flex-1 py-2.5 px-4 bg-rose-600 hover:bg-rose-700 text-white font-bold rounded-xl text-xs shadow-md flex items-center justify-center gap-1.5 disabled:opacity-50"
+                >
+                  {submittingReturn ? <Loader2 className="w-4 h-4 animate-spin" /> : <Printer className="w-4 h-4" />}
+                  Confirm Return &amp; Print Slip
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

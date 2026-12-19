@@ -100,3 +100,57 @@ export const sendWhatsAppBill = async (
   openExternalLink(`https://api.whatsapp.com/send?phone=${targetPhone}`);
   return true;
 };
+
+export interface DistributorReturnWhatsAppPayload {
+  distributorName?: string | null;
+  distributorPhone?: string | null;
+  pharmacyName?: string | null;
+  challanNumber?: string;
+  reasonLabel?: string;
+  items: Array<{
+    medicineName: string;
+    batchNumber?: string | null;
+    expiryDate?: string | null;
+    quantity: number;
+    purchasePrice?: number;
+    lastInvoiceNumber?: string | null;
+  }>;
+}
+
+export const sendDistributorReturnWhatsApp = (payload: DistributorReturnWhatsAppPayload) => {
+  const storeName = payload.pharmacyName || 'DavaSetu Pharmacy';
+  const agencyName = payload.distributorName || 'Distributor Agency';
+  const header = payload.challanNumber
+    ? `*${storeName}* - Return Challan *${payload.challanNumber}*`
+    : `*${storeName}* - Stock Return / Exchange Request`;
+
+  const lines = payload.items.map((it, i) => {
+    const exp = it.expiryDate ? new Date(it.expiryDate).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }) : 'N/A';
+    const batchTxt = it.batchNumber && it.batchNumber !== 'ALL-BATCHES' ? `Batch: ${it.batchNumber} | ` : '';
+    const invTxt = it.lastInvoiceNumber ? ` | Inv: ${it.lastInvoiceNumber}` : '';
+    const amtTxt = it.purchasePrice ? ` | Cost: ₹${(Number(it.quantity) * Number(it.purchasePrice)).toFixed(2)}` : '';
+    return `${i + 1}. *${it.medicineName}* — Qty: *${it.quantity}* (${batchTxt}Exp: ${exp}${invTxt}${amtTxt})`;
+  });
+
+  const totalUnits = payload.items.reduce((s, it) => s + Number(it.quantity || 0), 0);
+  const totalValue = payload.items.reduce((s, it) => s + (Number(it.quantity || 0) * Number(it.purchasePrice || 0)), 0);
+
+  const msg = [
+    `Hello *${agencyName}*,`,
+    header,
+    payload.reasonLabel ? `Reason: ${payload.reasonLabel}` : null,
+    '',
+    ...lines,
+    '',
+    `Total Units: *${totalUnits}*` + (totalValue > 0 ? ` | Approx Claim: *₹${totalValue.toFixed(2)}*` : ''),
+    'Please arrange pickup / Credit Note adjustment. Thank you!',
+  ]
+    .filter((v): v is string => v !== null)
+    .join('\n');
+
+  const phoneDigits = payload.distributorPhone ? sanitizeIndianPhoneNumber(payload.distributorPhone) : '';
+  const url = phoneDigits.length >= 10
+    ? `https://api.whatsapp.com/send?phone=${phoneDigits}&text=${encodeURIComponent(msg)}`
+    : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
+  openExternalLink(url);
+};

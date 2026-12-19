@@ -338,20 +338,47 @@ export class ReportService {
     const orderBy = params.sortBy === 'sales' ? '"totalSales" DESC' : '"quantitySold" DESC';
     
     const query = `
-      SELECT 
-        bi.medicine_name as "medicineName",
-        SUM(bi.quantity) as "quantitySold",
-        SUM(bi.line_total) as "totalSales"
-      FROM bill_items bi
-      JOIN bills b ON bi.bill_id = b.id
-      WHERE ${filter} AND b.payment_status != 'CANCELLED'
-      GROUP BY bi.medicine_name
+      WITH sales AS (
+        SELECT 
+          bi.medicine_name as "medicineName",
+          SUM(bi.quantity) as "quantitySold",
+          SUM(bi.line_total) as "totalSales"
+        FROM bill_items bi
+        JOIN bills b ON bi.bill_id = b.id
+        WHERE ${filter} AND b.payment_status != 'CANCELLED'
+        GROUP BY bi.medicine_name
+      )
+      SELECT
+        sales.*,
+        sup."supplierId",
+        sup."distributorName",
+        sup."distributorPhone",
+        sup."lastInvoiceNumber"
+      FROM sales
+      LEFT JOIN LATERAL (
+        SELECT
+          s.id as "supplierId",
+          s.supplier_name as "distributorName",
+          COALESCE(NULLIF(TRIM(s.mobile), ''), NULLIF(TRIM(s.alternate_phone), '')) as "distributorPhone",
+          p.invoice_number as "lastInvoiceNumber"
+        FROM purchase_items pi
+        JOIN purchases p ON pi.purchase_id = p.id
+        JOIN suppliers s ON p.supplier_id = s.id
+        WHERE p.pharmacy_id = $1
+          AND LOWER(TRIM(pi.medicine_name)) = LOWER(TRIM(SPLIT_PART(sales."medicineName", ' (Loose', 1)))
+        ORDER BY p.invoice_date DESC NULLS LAST, pi.id DESC
+        LIMIT 1
+      ) sup ON TRUE
       ORDER BY ${orderBy}
     `;
     
     const result = await pool.query(query, values);
     return result.rows.map(row => ({
       ...row,
+      supplierId: row.supplierId ? Number(row.supplierId) : null,
+      distributorName: row.distributorName || null,
+      distributorPhone: row.distributorPhone || null,
+      lastInvoiceNumber: row.lastInvoiceNumber || null,
       quantitySold: parseInt(row.quantitySold, 10),
       totalSales: parseFloat(row.totalSales)
     }));
@@ -910,6 +937,14 @@ export class ReportService {
           (SELECT MIN(expiry_date) FROM medicine_batches WHERE medicine_id = m.id AND available_quantity > 0),
           m.expiry_date
         ) as "nearestExpiry",
+        (SELECT id FROM medicine_batches WHERE medicine_id = m.id AND available_quantity > 0 ORDER BY expiry_date ASC NULLS LAST, id ASC LIMIT 1) as "nearestBatchId",
+        (SELECT batch_number FROM medicine_batches WHERE medicine_id = m.id AND available_quantity > 0 ORDER BY expiry_date ASC NULLS LAST, id ASC LIMIT 1) as "nearestBatchNumber",
+        sup."supplierId",
+        sup."distributorId",
+        sup."distributorName",
+        sup."distributorPhone",
+        sup."lastInvoiceNumber",
+        sup."lastPurchaseDate",
         m.created_at as "createdAt",
         (
           SELECT MAX(b.created_at) 
@@ -928,6 +963,26 @@ export class ReportService {
             AND b.payment_status != 'CANCELLED'
         ) as "soldLast90Days"
       FROM medicines m
+      LEFT JOIN LATERAL (
+        SELECT
+          s.id as "supplierId",
+          d.id as "distributorId",
+          s.supplier_name as "distributorName",
+          COALESCE(NULLIF(TRIM(d.whatsapp_number), ''), NULLIF(TRIM(s.mobile), ''), NULLIF(TRIM(s.alternate_phone), '')) as "distributorPhone",
+          p.invoice_number as "lastInvoiceNumber",
+          p.invoice_date as "lastPurchaseDate"
+        FROM purchase_items pi
+        JOIN purchases p ON pi.purchase_id = p.id
+        JOIN suppliers s ON p.supplier_id = s.id
+        LEFT JOIN distributors d ON d.pharmacy_id = $1 AND LOWER(TRIM(d.name)) = LOWER(TRIM(s.supplier_name))
+        WHERE p.pharmacy_id = $1
+          AND (pi.medicine_id = m.id OR LOWER(TRIM(pi.medicine_name)) = LOWER(TRIM(m.name)))
+        ORDER BY
+          CASE WHEN pi.medicine_id = m.id THEN 0 ELSE 1 END ASC,
+          p.invoice_date DESC NULLS LAST,
+          pi.id DESC
+        LIMIT 1
+      ) sup ON TRUE
       WHERE m.pharmacy_id = $1 
         AND m.current_stock > 0
       ORDER BY m.current_stock DESC;
@@ -989,7 +1044,15 @@ export class ReportService {
         daysToExpiry,
         isNearExpiry,
         isExpired,
-        severity
+        severity,
+        supplierId: row.supplierId ? Number(row.supplierId) : null,
+        distributorId: row.distributorId ? Number(row.distributorId) : null,
+        distributorName: row.distributorName || null,
+        distributorPhone: row.distributorPhone || null,
+        lastInvoiceNumber: row.lastInvoiceNumber || null,
+        lastPurchaseDate: row.lastPurchaseDate || null,
+        nearestBatchId: row.nearestBatchId ? Number(row.nearestBatchId) : null,
+        nearestBatchNumber: row.nearestBatchNumber || null
       };
     }).filter(item => item.daysInactive >= minDays || item.isNearExpiry || item.isExpired);
 

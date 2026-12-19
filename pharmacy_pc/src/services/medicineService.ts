@@ -158,6 +158,14 @@ export interface DeadStockItem {
   isNearExpiry: boolean;
   isExpired: boolean;
   severity: 'CRITICAL' | 'WARNING' | 'MODERATE';
+  supplierId?: number | null;
+  distributorId?: number | null;
+  distributorName?: string | null;
+  distributorPhone?: string | null;
+  lastInvoiceNumber?: string | null;
+  lastPurchaseDate?: string | null;
+  nearestBatchId?: number | null;
+  nearestBatchNumber?: string | null;
 }
 
 export interface DeadStockResponse {

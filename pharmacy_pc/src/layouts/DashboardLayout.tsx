@@ -222,7 +222,7 @@ export default function DashboardLayout() {
     if (plan === 'FREE_TRIAL') {
       const trialStart = new Date(profile.trialStartDate).getTime();
       const diffDays = Math.ceil((now - trialStart) / (1000 * 60 * 60 * 24));
-      return diffDays > 21; // 14-day free trial + 7-day grace period
+      return diffDays > 14; // 7-day free trial + 7-day unlocked grace period
     }
     if (profile.subscriptionEndDate) {
       const endMs = new Date(profile.subscriptionEndDate).getTime();
@@ -340,7 +340,7 @@ export default function DashboardLayout() {
                             {isLicenseExpired
                               ? 'License Expired — Read-Only Mode Active'
                               : licenseStatus === 'GRACE_PERIOD'
-                              ? `Grace Period: ${daysLeft} day${daysLeft === 1 ? '' : 's'} left before Read-Only lock`
+                              ? `Grace Period (POS Billing Open): ${daysLeft} day${daysLeft === 1 ? '' : 's'} left before Read-Only lock`
                               : `License Expiring Soon: ${daysLeft} day${daysLeft === 1 ? '' : 's'} remaining`}
                           </span>
                           <span className="px-2 py-0.5 rounded-md bg-white/80 border border-current/20 text-[11px] font-bold">
@@ -350,6 +350,8 @@ export default function DashboardLayout() {
                         <p className="text-xs opacity-90 mt-0.5">
                           {isLicenseExpired
                             ? 'Past bills, reports, stock list, returns & Udhar settlement stay open. New billing & inventory/supplier edits are locked.'
+                            : licenseStatus === 'GRACE_PERIOD'
+                            ? 'Your trial/plan validity ended, but POS billing stays unlocked for 1 extra week so counter sales continue. Renew in Settings before grace ends.'
                             : 'Renew your subscription in Settings to prevent any interruption in POS billing & inventory updates.'}
                         </p>
                       </div>

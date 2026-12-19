@@ -442,7 +442,7 @@ export default function Login() {
                     }`}
                   >
                     <Sparkles className="w-3.5 h-3.5 text-emerald-200" />
-                    <span>Sign Up (15 Days Free)</span>
+                    <span>Sign Up (7 Days Free)</span>
                   </button>
                 </div>
 
@@ -451,15 +451,15 @@ export default function Login() {
                 </h2>
                 <p className="mt-1 text-slate-500 font-medium text-xs sm:text-sm">
                   {authMode === 'signup' 
-                    ? 'Start your 15-Day Free Trial • Instant access to POS billing & inventory'
+                    ? 'Start your 7-Day Free Trial • Instant access to POS billing & inventory'
                     : 'Enter your registered mobile & email to launch your POS terminal'}
                 </p>
 
-                {/* 15-Day Free Trial Alert Callout */}
+                {/* 7-Day Free Trial Alert Callout */}
                 <div className="mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-center gap-2.5 text-left">
                   <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>
-                    <strong>15-Day Free Trial:</strong> All POS features fully unlocked! No credit card needed. Upgrade anytime in Settings to continue.
+                    <strong>7-Day Free Trial:</strong> All POS features fully unlocked (+ 7-day grace window)! Upgrade anytime in Settings to continue.
                   </span>
                 </div>
               </>
@@ -477,7 +477,7 @@ export default function Login() {
               <>
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-black mb-2 border border-emerald-300">
                   <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
-                  <span>15-Day Free Trial Included</span>
+                  <span>7-Day Free Trial Included</span>
                 </div>
                 <h2 className="text-2xl font-bold text-slate-900 tracking-tight">Register Pharmacy</h2>
                 <p className="mt-1 text-slate-500 font-medium text-sm">
@@ -676,7 +676,7 @@ export default function Login() {
                   {loading
                     ? 'Sending OTP to Email...'
                     : authMode === 'signup'
-                      ? 'Get Email OTP (15-Day Free Trial)'
+                      ? 'Get Email OTP (7-Day Free Trial)'
                       : 'Get OTP on Email & Login'}
                   <ArrowRight className="ml-2 w-5 h-5 group-hover:translate-x-1 transition-transform" />
                 </button>
@@ -822,7 +822,7 @@ export default function Login() {
                   disabled={loading}
                   className="mt-4 w-full flex justify-center items-center py-3.5 px-4 rounded-xl shadow-lg shadow-pharmacy-500/30 text-base font-bold text-white bg-pharmacy-600 hover:bg-pharmacy-700 focus:outline-none transition-all transform hover:-translate-y-0.5 disabled:opacity-70"
                 >
-                  {loading ? 'Activating 15-Day Free Trial...' : 'Activate 15-Day Free Trial & Open POS'}
+                  {loading ? 'Activating 7-Day Free Trial...' : 'Activate 7-Day Free Trial & Open POS'}
                   <ArrowRight className="ml-2 w-5 h-5" />
                 </button>
               </form>

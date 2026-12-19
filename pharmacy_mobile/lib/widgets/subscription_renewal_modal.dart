@@ -264,7 +264,9 @@ class _SubscriptionRenewalModalState extends State<SubscriptionRenewalModal> {
                         ? 'Lifetime Access'
                         : isExpired
                             ? 'Expired (0 days left)'
-                            : '${sub?.daysRemaining ?? 14} days remaining',
+                            : sub?.status == 'GRACE_PERIOD'
+                            ? 'Grace Period: ${sub?.daysRemaining ?? 0} days left (Billing Open)'
+                            : '${sub?.daysRemaining ?? 7} days remaining',
                   ),
                   if (sub?.subscriptionEndDate != null) ...[
                     const SizedBox(height: 4),

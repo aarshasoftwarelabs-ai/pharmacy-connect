@@ -371,9 +371,9 @@ export const ensureSchema = async () => {
         ALTER TABLE pharmacies ADD COLUMN IF NOT EXISTS trial_start_date TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
         ALTER TABLE pharmacies ADD COLUMN IF NOT EXISTS subscription_end_date TIMESTAMP WITH TIME ZONE;
         
-        -- Auto-set 14-day trial end date if missing
+        -- Auto-set 7-day trial end date if missing
         UPDATE pharmacies 
-        SET subscription_end_date = CURRENT_TIMESTAMP + INTERVAL '14 days' 
+        SET subscription_end_date = CURRENT_TIMESTAMP + INTERVAL '7 days' 
         WHERE subscription_end_date IS NULL AND (plan_type = 'FREE_TRIAL' OR plan_type IS NULL);
 
         -- Ensure subscription_payments table exists for recording genuine payments (UPI/Cash)

@@ -77,42 +77,48 @@ export class PharmacyService {
 
     if (!endDate && planType === 'FREE_TRIAL') {
       const start = pharmacy.trialStartDate ? new Date(pharmacy.trialStartDate) : now;
-      endDate = new Date(start.getTime() + 14 * 24 * 60 * 60 * 1000);
+      endDate = new Date(start.getTime() + 7 * 24 * 60 * 60 * 1000);
     }
 
-    let daysRemaining = 0;
+    let rawDaysRemaining = 0;
     let status: LicenseStatus = 'ACTIVE';
 
     if (planType === 'LIFETIME') {
       status = 'ACTIVE';
-      daysRemaining = 9999;
+      rawDaysRemaining = 9999;
     } else if (endDate) {
       const diffMs = endDate.getTime() - now.getTime();
-      daysRemaining = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+      rawDaysRemaining = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+      const expiringSoonThreshold = planType === 'FREE_TRIAL' ? 2 : 15;
 
-      if (daysRemaining > 15) {
+      if (rawDaysRemaining > expiringSoonThreshold) {
         status = planType === 'FREE_TRIAL' ? 'TRIAL' : 'ACTIVE';
-      } else if (daysRemaining >= 0 && daysRemaining <= 15) {
+      } else if (rawDaysRemaining >= 0 && rawDaysRemaining <= expiringSoonThreshold) {
         status = 'EXPIRING_SOON';
-      } else if (daysRemaining >= -7 && daysRemaining < 0) {
+      } else if (rawDaysRemaining >= -7 && rawDaysRemaining < 0) {
         status = 'GRACE_PERIOD';
       } else {
         status = 'EXPIRED';
       }
     } else {
       status = 'TRIAL';
-      daysRemaining = 14;
+      rawDaysRemaining = 7;
     }
+
+    const daysRemaining =
+      status === 'GRACE_PERIOD'
+        ? Math.max(0, 7 + rawDaysRemaining)
+        : Math.max(0, rawDaysRemaining);
 
     return {
       pharmacyId: pharmacy.id,
       pharmacyName: pharmacy.name,
       planType,
-      planName: PLAN_NAMES[planType] || '14-Day Free Trial',
+      planName: PLAN_NAMES[planType] || '7-Day Free Trial',
       trialStartDate: pharmacy.trialStartDate,
       subscriptionEndDate: endDate ? endDate.toISOString() : null,
-      daysRemaining: Math.max(0, daysRemaining),
-      rawDaysRemaining: daysRemaining,
+      daysRemaining,
+      rawDaysRemaining,
       status,
       canBill: status !== 'EXPIRED',
       isMobileOnly: planType === 'MOBILE_YEARLY',
@@ -481,6 +487,35 @@ export class PharmacyService {
                  subscription_end_date AS "subscriptionEndDate",
                  created_at AS "createdAt", updated_at AS "updatedAt"`,
       [pharmacyId, expiredEndDate]
+    );
+    if (result.rows.length === 0) return null;
+    const pharmacy = result.rows[0] as PharmacyProfile;
+    return {
+      pharmacy,
+      summary: PharmacyService.computeSubscriptionSummary(pharmacy),
+    };
+  }
+
+  /**
+   * Grants a store +N fresh trial days (used by Admin Portal "+7d Free Extend").
+   */
+  static async extendTrialDaysForStore(
+    pharmacyId: number,
+    days = 7
+  ): Promise<{ pharmacy: PharmacyProfile; summary: SubscriptionSummary } | null> {
+    const safeDays = Math.max(1, Math.min(30, Math.floor(days)));
+    const newEndDate = new Date(Date.now() + safeDays * 24 * 60 * 60 * 1000).toISOString();
+    const result = await pool.query(
+      `UPDATE pharmacies
+       SET plan_type = CASE WHEN plan_type = 'MOBILE_YEARLY' OR plan_type IS NULL THEN 'FREE_TRIAL' ELSE plan_type END,
+           subscription_end_date = $2,
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = $1
+       RETURNING id, owner_id AS "ownerId", name, address, phone,
+                 plan_type AS "planType", trial_start_date AS "trialStartDate",
+                 subscription_end_date AS "subscriptionEndDate",
+                 created_at AS "createdAt", updated_at AS "updatedAt"`,
+      [pharmacyId, newEndDate]
     );
     if (result.rows.length === 0) return null;
     const pharmacy = result.rows[0] as PharmacyProfile;

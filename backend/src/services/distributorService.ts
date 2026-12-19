@@ -206,8 +206,9 @@ export class DistributorService {
     }
   }
 
-  // Fetch expiring medicines and batches within specified days
+  // Fetch expiring medicines and batches within specified days, enriched with latest Purchase Distributor / Agency
   static async getExpiringMedicines(pharmacyId: number, days: number = 90) {
+    await this.ensureDistributorsTable();
     const query = `
       SELECT 
         m.id as "medicineId",
@@ -229,9 +230,42 @@ export class DistributorService {
           WHEN (COALESCE(mb.expiry_date, m.expiry_date) - CURRENT_DATE) <= 30 THEN 'CRITICAL_30'
           WHEN (COALESCE(mb.expiry_date, m.expiry_date) - CURRENT_DATE) <= 60 THEN 'WARNING_60'
           ELSE 'UPCOMING_90'
-        END as "expiryStatus"
+        END as "expiryStatus",
+        sup."supplierId",
+        sup."distributorId",
+        sup."distributorName",
+        sup."distributorPhone",
+        sup."lastInvoiceNumber"
       FROM medicines m
       LEFT JOIN medicine_batches mb ON mb.medicine_id = m.id AND mb.available_quantity > 0
+      LEFT JOIN LATERAL (
+        SELECT
+          s.id as "supplierId",
+          d.id as "distributorId",
+          s.supplier_name as "distributorName",
+          COALESCE(NULLIF(TRIM(d.whatsapp_number), ''), NULLIF(TRIM(s.mobile), ''), NULLIF(TRIM(s.alternate_phone), '')) as "distributorPhone",
+          p.invoice_number as "lastInvoiceNumber"
+        FROM purchase_items pi
+        JOIN purchases p ON pi.purchase_id = p.id
+        JOIN suppliers s ON p.supplier_id = s.id
+        LEFT JOIN distributors d ON d.pharmacy_id = $1 AND LOWER(TRIM(d.name)) = LOWER(TRIM(s.supplier_name))
+        WHERE p.pharmacy_id = $1
+          AND (
+            pi.medicine_id = m.id
+            OR (mb.id IS NOT NULL AND pi.batch_id = mb.id)
+            OR LOWER(TRIM(pi.medicine_name)) = LOWER(TRIM(m.name))
+          )
+        ORDER BY
+          CASE
+            WHEN mb.id IS NOT NULL AND pi.batch_id = mb.id THEN 0
+            WHEN mb.batch_number IS NOT NULL AND UPPER(TRIM(COALESCE(pi.batch_number, ''))) = UPPER(TRIM(mb.batch_number)) THEN 1
+            WHEN pi.medicine_id = m.id THEN 2
+            ELSE 3
+          END ASC,
+          p.invoice_date DESC NULLS LAST,
+          pi.id DESC
+        LIMIT 1
+      ) sup ON TRUE
       WHERE m.pharmacy_id = $1
         AND COALESCE(mb.available_quantity, m.current_stock) > 0
         AND COALESCE(mb.expiry_date, m.expiry_date) IS NOT NULL
@@ -321,7 +355,7 @@ export class DistributorService {
         ]);
         insertedItems.push(itemRes.rows[0]);
 
-        // Decrement stock from batch (by batchId or fallback to medicineId + batchNumber)
+        // Decrement stock from batch (by batchId, batchNumber, or FEFO across active batches)
         if (item.batchId && item.batchId > 0) {
           await client.query(`
             UPDATE medicine_batches 
@@ -329,13 +363,36 @@ export class DistributorService {
                 available_quantity = GREATEST(0, available_quantity - $1)
             WHERE id = $2 AND pharmacy_id = $3
           `, [returnQty, item.batchId, pharmacyId]);
-        } else if (item.medicineId && item.batchNumber) {
+        } else if (item.medicineId && item.batchNumber && item.batchNumber !== 'ALL-BATCHES' && item.batchNumber !== 'BATCH-DEF') {
           await client.query(`
             UPDATE medicine_batches 
             SET quantity = GREATEST(0, quantity - $1),
                 available_quantity = GREATEST(0, available_quantity - $1)
             WHERE medicine_id = $2 AND pharmacy_id = $3 AND UPPER(TRIM(batch_number)) = UPPER(TRIM($4))
           `, [returnQty, item.medicineId, pharmacyId, item.batchNumber]);
+        } else if (item.medicineId) {
+          let remainingToDeduct = returnQty;
+          const activeBatches = await client.query(
+            `SELECT id, available_quantity FROM medicine_batches
+             WHERE medicine_id = $1 AND pharmacy_id = $2 AND available_quantity > 0
+             ORDER BY expiry_date ASC NULLS LAST, id ASC`,
+            [item.medicineId, pharmacyId]
+          );
+          for (const b of activeBatches.rows) {
+            if (remainingToDeduct <= 0) break;
+            const avail = Number(b.available_quantity || 0);
+            const take = Math.min(avail, remainingToDeduct);
+            if (take > 0) {
+              await client.query(
+                `UPDATE medicine_batches
+                 SET quantity = GREATEST(0, quantity - $1),
+                     available_quantity = GREATEST(0, available_quantity - $1)
+                 WHERE id = $2 AND pharmacy_id = $3`,
+                [take, b.id, pharmacyId]
+              );
+              remainingToDeduct -= take;
+            }
+          }
         }
 
         // Decrement stock from medicines table
@@ -370,6 +427,7 @@ export class DistributorService {
         dr.credit_note_number as "creditNoteNumber", dr.reason, dr.created_at as "createdAt",
         d.name as "distributorName",
         s.supplier_name as "supplierName",
+        COALESCE(NULLIF(TRIM(d.whatsapp_number), ''), NULLIF(TRIM(s.mobile), ''), NULLIF(TRIM(s.alternate_phone), '')) as "distributorPhone",
         (
           SELECT COALESCE(json_agg(
             json_build_object(
