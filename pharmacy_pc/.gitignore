@@ -9,3 +9,4 @@ handle64.exe
 .env
 build-release/
 release-*/
+release_new/
