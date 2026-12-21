@@ -126,4 +126,27 @@ export class PharmacyService {
       return null;
     }
   }
+
+  static async exportStoreBackup(pharmacyId: number): Promise<{
+    exportedAt: string;
+    pharmacyId: number;
+    pharmacy: Record<string, any> | null;
+    medicines: Record<string, any>[];
+    batches: Record<string, any>[];
+    suppliers: Record<string, any>[];
+    distributors: Record<string, any>[];
+    customers: Record<string, any>[];
+    bills: Record<string, any>[];
+    billItems: Record<string, any>[];
+    purchaseInvoices: Record<string, any>[];
+    distributorReturns: Record<string, any>[];
+    scheduleH1Register: Record<string, any>[];
+  }> {
+    const response = await apiFetch(`${API_BASE_URL}/pharmacies/${pharmacyId}/export-backup`);
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(result?.message || result?.error || 'Failed to export store backup');
+    }
+    return result.data;
+  }
 }

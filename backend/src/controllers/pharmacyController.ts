@@ -236,4 +236,94 @@ export class PharmacyController {
       res.status(500).json({ error: 'Failed to fetch subscription stats' });
     }
   }
+
+  static async exportBackup(req: Request, res: Response) {
+    try {
+      const pharmacyId = parseInt(req.params.id, 10);
+      if (isNaN(pharmacyId)) {
+        return res.status(400).json({ success: false, message: 'Invalid pharmacy ID' });
+      }
+      if (!PharmacyController.isAuthorizedForPharmacy(req, pharmacyId)) {
+        return res.status(403).json({ success: false, message: 'Forbidden: Store access denied' });
+      }
+      const user = (req as any).user;
+      const role = (user?.role || '').toUpperCase();
+      if (role !== 'ADMIN' && role !== 'OWNER' && user?.isStaff) {
+        return res.status(403).json({ success: false, message: 'Only store owner can export full database backup' });
+      }
+
+      const safeSelect = async (sql: string, params: any[]) => {
+        try {
+          const r = await pool.query(sql, params);
+          return r.rows || [];
+        } catch (err: any) {
+          if (err?.code === '42P01') return [];
+          throw err;
+        }
+      };
+
+      const [
+        pharmacyRows,
+        medicines,
+        batches,
+        suppliers,
+        distributors,
+        customers,
+        bills,
+        billItems,
+        purchaseInvoices,
+        distributorReturns,
+        scheduleH1Register,
+      ] = await Promise.all([
+        safeSelect(
+          `SELECT id, name, address, phone, email, reg_no, gstin, gst_registered, state, plan_type, trial_start_date, subscription_end_date, created_at FROM pharmacies WHERE id = $1`,
+          [pharmacyId]
+        ),
+        safeSelect(
+          `SELECT id, name, generic_name, category, strength, dosage_form, pack_size, sku, barcode, mrp, selling_price, purchase_price, current_stock, minimum_stock, hsn_code, gst_rate, manufacturer, expiry_date, mfg_date, rack_location, is_schedule_h1, preferred_distributor_id, preferred_supplier_id FROM medicines WHERE pharmacy_id = $1 ORDER BY id ASC`,
+          [pharmacyId]
+        ),
+        safeSelect(
+          `SELECT id, medicine_id, batch_number, expiry_date, manufacturing_date, available_quantity, purchase_price, selling_price, mrp, barcode FROM medicine_batches WHERE pharmacy_id = $1 ORDER BY id ASC`,
+          [pharmacyId]
+        ),
+        safeSelect(`SELECT * FROM suppliers WHERE pharmacy_id = $1 ORDER BY id ASC`, [pharmacyId]),
+        safeSelect(`SELECT * FROM distributors WHERE pharmacy_id = $1 ORDER BY id ASC`, [pharmacyId]),
+        safeSelect(`SELECT * FROM customer_profiles WHERE pharmacy_id = $1 ORDER BY id ASC`, [pharmacyId]),
+        safeSelect(
+          `SELECT id, bill_number, customer_profile_id, customer_name, customer_phone, doctor_name, bill_date, bill_type, payment_mode, payment_status, subtotal, discount, total, total_taxable_amount, total_cgst, total_sgst, total_gst, delivery_notes FROM bills WHERE pharmacy_id = $1 ORDER BY bill_date DESC`,
+          [pharmacyId]
+        ),
+        safeSelect(
+          `SELECT bi.* FROM bill_items bi JOIN bills b ON b.id = bi.bill_id WHERE b.pharmacy_id = $1 ORDER BY bi.id ASC`,
+          [pharmacyId]
+        ),
+        safeSelect(`SELECT * FROM purchase_invoices WHERE pharmacy_id = $1 ORDER BY invoice_date DESC`, [pharmacyId]),
+        safeSelect(`SELECT * FROM distributor_returns WHERE pharmacy_id = $1 ORDER BY created_at DESC`, [pharmacyId]),
+        safeSelect(`SELECT * FROM schedule_h1_register WHERE pharmacy_id = $1 ORDER BY supply_date DESC`, [pharmacyId]),
+      ]);
+
+      return res.status(200).json({
+        success: true,
+        data: {
+          exportedAt: new Date().toISOString(),
+          pharmacyId,
+          pharmacy: pharmacyRows[0] || null,
+          medicines,
+          batches,
+          suppliers,
+          distributors,
+          customers,
+          bills,
+          billItems,
+          purchaseInvoices,
+          distributorReturns,
+          scheduleH1Register,
+        },
+      });
+    } catch (error: any) {
+      console.error('Error exporting store backup:', error);
+      return res.status(500).json({ success: false, message: 'Failed to export store backup' });
+    }
+  }
 }

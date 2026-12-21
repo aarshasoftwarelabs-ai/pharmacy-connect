@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import * as XLSX from 'xlsx';
 import { PharmacyService, SubscriptionSummary } from '../services/pharmacyService';
 import { BillingService } from '../services/billingService';
 import { testPrintThermalReceipt } from '../utils/printUtils';
@@ -28,7 +29,11 @@ import {
   FileText,
   Copy,
   KeyRound,
-  X
+  X,
+  Download,
+  Database,
+  FileSpreadsheet,
+  Loader2
 } from 'lucide-react';
 
 import StaffManagement from '../components/settings/StaffManagement';
@@ -439,6 +444,61 @@ export default function Settings() {
   };
 
   const activeStoreId = subSummary?.pharmacyId || profile?.id || getPharmacyId();
+  const [exportingBackup, setExportingBackup] = useState<'excel' | 'json' | null>(null);
+  const [backupNotice, setBackupNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  const handleDownloadStoreBackup = async (format: 'excel' | 'json') => {
+    setExportingBackup(format);
+    setBackupNotice(null);
+    try {
+      const pId = getPharmacyId();
+      const backup = await PharmacyService.exportStoreBackup(pId);
+      const dateStr = new Date().toISOString().slice(0, 10);
+
+      if (format === 'json') {
+        const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `DavaSetu_Backup_${dateStr}.json`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      } else {
+        const wb = XLSX.utils.book_new();
+        const addSheet = (sheetName: string, rows: Record<string, any>[]) => {
+          const dataRows = rows && rows.length > 0 ? rows : [{ Status: 'No live records found yet' }];
+          const ws = XLSX.utils.json_to_sheet(dataRows);
+          XLSX.utils.book_append_sheet(wb, ws, sheetName.slice(0, 31));
+        };
+        addSheet('Pharmacy', backup.pharmacy ? [backup.pharmacy] : []);
+        addSheet('Medicines', backup.medicines);
+        addSheet('Batches', backup.batches);
+        addSheet('Bills', backup.bills);
+        addSheet('Bill Items', backup.billItems);
+        addSheet('Purchases', backup.purchaseInvoices);
+        addSheet('Suppliers', backup.suppliers);
+        addSheet('Distributors', backup.distributors);
+        addSheet('Customers', backup.customers);
+        addSheet('Returns', backup.distributorReturns);
+        addSheet('Schedule H1', backup.scheduleH1Register);
+        XLSX.writeFile(wb, `DavaSetu_Backup_${dateStr}.xlsx`);
+      }
+
+      setBackupNotice({
+        type: 'success',
+        text: `Live backup saved (${backup.medicines.length} medicines, ${backup.bills.length} bills, ${backup.purchaseInvoices.length} purchases, ${backup.customers.length} customers).`,
+      });
+    } catch (err: any) {
+      setBackupNotice({
+        type: 'error',
+        text: err?.message || 'Failed to download store backup.',
+      });
+    } finally {
+      setExportingBackup(null);
+    }
+  };
 
   const handleRefreshLicenseStatus = async () => {
     setRefreshingLicense(true);
@@ -1427,9 +1487,56 @@ export default function Settings() {
             </div>
           </div>
 
-          {/* Staff & Distributor Settings (Owner Only) */}
+          {/* Store Data Backup & Staff / Distributor Settings (Owner Only) */}
           {useAuth().isOwner() && (
             <div className="space-y-6">
+              <div className="bg-white rounded-[2rem] shadow-sm border border-slate-200 overflow-hidden">
+                <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-800 flex items-center">
+                      <Database className="w-4 h-4 mr-2 text-emerald-600" />
+                      Local Store Data Backup &amp; Portability
+                    </h3>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      Download a 100% live backup of your entire pharmacy (Inventory, Batches, Bills, Purchases, Customers &amp; GST/H1 logs) anytime to your PC or pen drive.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      disabled={exportingBackup !== null}
+                      onClick={() => handleDownloadStoreBackup('excel')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
+                    >
+                      {exportingBackup === 'excel' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <FileSpreadsheet className="w-3.5 h-3.5" />
+                      )}
+                      Download Full Excel (.xlsx)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={exportingBackup !== null}
+                      onClick={() => handleDownloadStoreBackup('json')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold shadow-sm transition-colors disabled:opacity-60 cursor-pointer"
+                    >
+                      {exportingBackup === 'json' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Download className="w-3.5 h-3.5" />
+                      )}
+                      Download JSON Backup
+                    </button>
+                  </div>
+                </div>
+                {backupNotice && (
+                  <div className={`px-6 py-3 text-xs font-semibold ${backupNotice.type === 'success' ? 'bg-emerald-50 text-emerald-800 border-t border-emerald-100' : 'bg-rose-50 text-rose-800 border-t border-rose-100'}`}>
+                    {backupNotice.text}
+                  </div>
+                )}
+              </div>
+
               <StaffManagement />
               <DistributorSettings />
             </div>

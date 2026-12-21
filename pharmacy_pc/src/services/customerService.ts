@@ -15,6 +15,7 @@ export interface CustomerProfile {
   created_at: string;
   total_bills: number;
   total_spend: number;
+  pending_udhar?: number;
   last_purchase_date: string | null;
 }
 

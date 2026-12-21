@@ -48,6 +48,7 @@ export default function OfflineBillForm({ onSuccess, catalogRefreshKey = 0 }: Pr
   const [orderNote, setOrderNote] = useState('');
   const [showAiModal, setShowAiModal] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const posFormRef = useRef<HTMLFormElement>(null);
 
   const [barcodeInput, setBarcodeInput] = useState('');
   const [barcodeStatus, setBarcodeStatus] = useState<{ type: 'success' | 'error' | 'idle'; message: string } | null>(null);
@@ -322,6 +323,28 @@ export default function OfflineBillForm({ onSuccess, catalogRefreshKey = 0 }: Pr
 
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
       // Don't capture if user is actively typing in a standard text field (except barcode field)
+      if (showAiModal || createdBill) return;
+
+      // 100% Keyboard POS Counter Shortcuts
+      if (e.key === 'F2') {
+        e.preventDefault();
+        barcodeInputRef.current?.focus();
+        barcodeInputRef.current?.select();
+        return;
+      }
+      if (e.key === 'F4') {
+        e.preventDefault();
+        handleAddItem();
+        return;
+      }
+      if (e.key === 'F9' || ((e.ctrlKey || e.metaKey) && e.key === 'Enter')) {
+        e.preventDefault();
+        if (!loading && items.length > 0) {
+          posFormRef.current?.requestSubmit();
+        }
+        return;
+      }
+
       const activeEl = document.activeElement;
       if (activeEl && activeEl !== barcodeInputRef.current && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) {
         return;
@@ -347,7 +370,7 @@ export default function OfflineBillForm({ onSuccess, catalogRefreshKey = 0 }: Pr
 
     window.addEventListener('keydown', handleGlobalKeyDown);
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
-  }, [catalogue]);
+  }, [catalogue, showAiModal, createdBill, loading, items.length]);
 
   const handleAddItem = () => {
     setItems(prev => [...prev, { medicineName: '', quantity: 1, unitPrice: 0, hsnCode: '', gstRate: DEFAULT_GST_RATE }]);
@@ -609,6 +632,13 @@ export default function OfflineBillForm({ onSuccess, catalogRefreshKey = 0 }: Pr
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
+          <div className="hidden md:inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-100 border border-slate-200 text-slate-600 text-[11px] font-bold">
+            <span><kbd className="px-1 py-0.5 bg-white border border-slate-300 rounded text-[10px]">F2</kbd> Scan</span>
+            <span>•</span>
+            <span><kbd className="px-1 py-0.5 bg-white border border-slate-300 rounded text-[10px]">F4</kbd> +Row</span>
+            <span>•</span>
+            <span><kbd className="px-1 py-0.5 bg-white border border-slate-300 rounded text-[10px]">F9</kbd> / <kbd className="px-1 py-0.5 bg-white border border-slate-300 rounded text-[10px]">Ctrl+Enter</kbd> Bill</span>
+          </div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
             <span className="relative flex h-2 w-2">
               <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
@@ -623,7 +653,7 @@ export default function OfflineBillForm({ onSuccess, catalogRefreshKey = 0 }: Pr
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} className="p-5">
+      <form ref={posFormRef} onSubmit={handleSubmit} className="p-5">
         {error && (
           <div className="mb-4 p-3 bg-red-50 text-red-700 rounded-xl text-xs font-semibold border border-red-200 flex items-center">
             <div className="w-2 h-2 rounded-full bg-red-500 mr-2 shrink-0"></div>

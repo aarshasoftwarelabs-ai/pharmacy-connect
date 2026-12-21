@@ -35,4 +35,7 @@ router.post('/:id/subscription', (req, res, next) => {
 // Get subscription payment receipts and history
 router.get('/:id/subscription-payments', PharmacyController.getSubscriptionPayments);
 
+// Export full live store data backup (JSON for Excel / local backup archive)
+router.get('/:id/export-backup', PharmacyController.exportBackup);
+
 export default router;

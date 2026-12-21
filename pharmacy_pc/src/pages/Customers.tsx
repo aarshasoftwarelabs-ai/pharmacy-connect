@@ -1,22 +1,35 @@
 import { useState, useEffect, useMemo, useDeferredValue } from 'react';
-import { Users, Search, Filter, MoreVertical, Phone, AlertCircle, Loader2, Calendar, DollarSign, Activity } from 'lucide-react';
+import { Users, Search, Filter, MoreVertical, Phone, AlertCircle, Loader2, Calendar, DollarSign, Activity, MessageCircle } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { CustomerService, CustomerProfile } from '../services/customerService';
 import { RefillService, RefillReminder } from '../services/refillService';
+import { PharmacyService } from '../services/pharmacyService';
+import { getPharmacyId } from '../config/development';
+import { openExternalLink, sanitizeIndianPhoneNumber } from '../utils/whatsappUtils';
 import PaginationBar from '../components/ui/PaginationBar';
 
 export default function Customers() {
   const [customers, setCustomers] = useState<CustomerProfile[]>([]);
   const [reminders, setReminders] = useState<RefillReminder[]>([]);
+  const [pharmacyName, setPharmacyName] = useState('DavaSetu Pharmacy');
+  const [sendingKey, setSendingKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [calculatingRefills, setCalculatingRefills] = useState(false);
   
   const [searchTerm, setSearchTerm] = useState('');
   const deferredSearch = useDeferredValue(searchTerm);
-  const [filter, setFilter] = useState('All'); // All, Active, Inactive, RefillDue
+  const [filter, setFilter] = useState('All'); // All, Active, Inactive, RefillDue, UdharDue
   const [custPage, setCustPage] = useState(1);
   const CUST_PAGE_SIZE = 50;
+
+  useEffect(() => {
+    PharmacyService.getPharmacyProfile(getPharmacyId())
+      .then((p) => {
+        if (p?.name) setPharmacyName(p.name);
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     fetchData();
@@ -25,7 +38,7 @@ export default function Customers() {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const custFilter = filter === 'RefillDue' ? 'All' : filter;
+      const custFilter = filter === 'RefillDue' || filter === 'UdharDue' ? 'All' : filter;
       const [fetchedCustomers, fetchedReminders] = await Promise.all([
         CustomerService.getCustomers(searchTerm, custFilter),
         RefillService.getPharmacyReminders('PENDING').catch(() => [])
@@ -73,9 +86,49 @@ export default function Customers() {
     }
     if (filter === 'RefillDue') {
       result = result.filter(c => remindersByCustomer.has(c.id));
+    } else if (filter === 'UdharDue') {
+      result = result.filter(c => Number(c.pending_udhar || 0) > 0);
     }
     return result;
   }, [customers, deferredSearch, filter, remindersByCustomer]);
+
+  const handleSendRefillWhatsApp = async (customer: CustomerProfile, custReminders: RefillReminder[]) => {
+    const cleanPhone = sanitizeIndianPhoneNumber(customer.phone || '');
+    if (cleanPhone.length < 10) return;
+    setSendingKey(`refill-${customer.id}`);
+    try {
+      const medNames = custReminders
+        .map((r) => r.medicine_name)
+        .filter((v): v is string => Boolean(v && v.trim()))
+        .slice(0, 5)
+        .join(', ');
+      const msg =
+        `Hello ${customer.display_name || 'Customer'},\n` +
+        `This is a gentle medicine refill reminder from *${pharmacyName}*.\n` +
+        `Your regular medicine(s): *${medNames || 'Prescribed medicines'}* may be running low.\n` +
+        `Reply to confirm and we will keep your order ready for pickup/delivery.`;
+      openExternalLink(`https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(msg)}`);
+      await Promise.all(
+        custReminders.map((r) => RefillService.updateReminderStatus(r.id, 'SENT').catch(() => null))
+      );
+      const sentIds = new Set(custReminders.map((r) => r.id));
+      setReminders((prev) => prev.filter((r) => !sentIds.has(r.id)));
+    } finally {
+      setSendingKey(null);
+    }
+  };
+
+  const handleSendUdharWhatsApp = (customer: CustomerProfile) => {
+    const cleanPhone = sanitizeIndianPhoneNumber(customer.phone || '');
+    const udharAmount = Number(customer.pending_udhar || 0);
+    if (cleanPhone.length < 10 || udharAmount <= 0) return;
+    const msg =
+      `Hello ${customer.display_name || 'Customer'},\n` +
+      `Greetings from *${pharmacyName}*.\n` +
+      `Your pending credit (Udhar) balance is *₹${udharAmount.toFixed(2)}*.\n` +
+      `Kindly settle the balance at your convenience via UPI/Cash. Thank you!`;
+    openExternalLink(`https://api.whatsapp.com/send?phone=${cleanPhone}&text=${encodeURIComponent(msg)}`);
+  };
 
   useEffect(() => {
     setCustPage(1);
@@ -160,6 +213,7 @@ export default function Customers() {
             <option value="Active">Active Customers</option>
             <option value="Inactive">Inactive Customers</option>
             <option value="RefillDue">Refill Due</option>
+            <option value="UdharDue">Udhar Due</option>
           </select>
         </div>
       </motion.div>
@@ -230,6 +284,11 @@ export default function Customers() {
                             <DollarSign className="h-3.5 w-3.5 text-slate-400 mr-2" />
                             ₹{Number(customer.total_spend || 0).toFixed(2)}
                           </div>
+                          {Number(customer.pending_udhar || 0) > 0 && (
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold w-fit">
+                              ₹{Number(customer.pending_udhar).toFixed(2)} Udhar Due
+                            </span>
+                          )}
                         </div>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
@@ -244,10 +303,22 @@ export default function Customers() {
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         {customerReminders.length > 0 ? (
-                          <div className="flex flex-col space-y-1">
-                            <span className="px-2.5 py-1 inline-flex text-xs leading-5 font-semibold rounded-full bg-amber-100 text-amber-800">
+                          <div className="flex flex-col space-y-1.5">
+                            <span className="px-2.5 py-0.5 inline-flex text-xs leading-5 font-semibold rounded-full bg-amber-100 text-amber-800 w-fit">
                               {customerReminders.length} Refill(s) Due
                             </span>
+                            {customer.phone && (
+                              <button
+                                type="button"
+                                disabled={sendingKey === `refill-${customer.id}`}
+                                onClick={() => handleSendRefillWhatsApp(customer, customerReminders)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold w-fit transition-colors disabled:opacity-60 cursor-pointer"
+                                title={`Send WhatsApp refill reminder for ${customerReminders.map((r) => r.medicine_name).filter(Boolean).join(', ')}`}
+                              >
+                                <MessageCircle className="w-3 h-3" />
+                                Remind WA
+                              </button>
+                            )}
                           </div>
                         ) : (
                           <span className="text-sm text-slate-400">-</span>
@@ -261,22 +332,35 @@ export default function Customers() {
                         </span>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            const nextActive = !customer.is_active;
-                            try {
-                              await CustomerService.updateCustomer(customer.id, { is_active: nextActive });
-                              await fetchData();
-                            } catch (err: any) {
-                              setError(err?.message || 'Failed to update customer status');
-                            }
-                          }}
-                          title={customer.is_active ? 'Mark customer inactive' : 'Mark customer active'}
-                          className="text-slate-400 hover:text-pharmacy-600 transition-colors p-1.5 rounded-full hover:bg-slate-100"
-                        >
-                          <MoreVertical className="h-5 w-5" />
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {Number(customer.pending_udhar || 0) > 0 && customer.phone && (
+                            <button
+                              type="button"
+                              onClick={() => handleSendUdharWhatsApp(customer)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold transition-colors cursor-pointer"
+                              title="Send Udhar Balance Reminder on WhatsApp"
+                            >
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              Udhar WA
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const nextActive = !customer.is_active;
+                              try {
+                                await CustomerService.updateCustomer(customer.id, { is_active: nextActive });
+                                await fetchData();
+                              } catch (err: any) {
+                                setError(err?.message || 'Failed to update customer status');
+                              }
+                            }}
+                            title={customer.is_active ? 'Mark customer inactive' : 'Mark customer active'}
+                            className="text-slate-400 hover:text-pharmacy-600 transition-colors p-1.5 rounded-full hover:bg-slate-100"
+                          >
+                            <MoreVertical className="h-5 w-5" />
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   )

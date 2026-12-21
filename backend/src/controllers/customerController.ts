@@ -13,6 +13,7 @@ export const CustomerController = {
         SELECT c.*,
                COUNT(b.id) as total_bills,
                COALESCE(SUM(b.total), 0) as total_spend,
+               COALESCE(SUM(CASE WHEN b.payment_status = 'UNPAID' THEN COALESCE(b.total, 0) ELSE 0 END), 0) as pending_udhar,
                MAX(b.bill_date) as last_purchase_date
         FROM customer_profiles c
         LEFT JOIN bills b ON b.customer_profile_id = c.id AND b.payment_status != 'CANCELLED'
@@ -51,6 +52,7 @@ export const CustomerController = {
         SELECT c.*,
                COUNT(b.id) as total_bills,
                COALESCE(SUM(b.total), 0) as total_spend,
+               COALESCE(SUM(CASE WHEN b.payment_status = 'UNPAID' THEN COALESCE(b.total, 0) ELSE 0 END), 0) as pending_udhar,
                MAX(b.bill_date) as last_purchase_date
         FROM customer_profiles c
         LEFT JOIN bills b ON b.customer_profile_id = c.id AND b.payment_status != 'CANCELLED'
