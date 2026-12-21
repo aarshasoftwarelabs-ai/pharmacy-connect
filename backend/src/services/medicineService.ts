@@ -198,8 +198,13 @@ export class MedicineService {
              m.image_url as "imageUrl", m.hsn_code as "hsnCode", m.gst_rate as "gstRate",
              m.pack_size as "packSize", m.mfg_date as "mfgDate",
              m.manufacturer, m.expiry_date as "expiryDate", m.created_at as "createdAt", m.updated_at as "updatedAt",
+             m.preferred_distributor_id as "preferredDistributorId",
+             m.preferred_supplier_id as "preferredSupplierId",
+             COALESCE(pd.name, ps.supplier_name) as "distributorName",
              COALESCE(mb_agg.batches, '[]'::json) as batches
       FROM medicines m
+      LEFT JOIN distributors pd ON pd.id = m.preferred_distributor_id
+      LEFT JOIN suppliers ps ON ps.id = m.preferred_supplier_id
       LEFT JOIN (
         SELECT mb.medicine_id,
                json_agg(
@@ -482,16 +487,22 @@ export class MedicineService {
         return updateRes.rows[0];
       }
 
+    const preferredDistributorId = data.preferredDistributorId ? Number(data.preferredDistributorId) : null;
+    const preferredSupplierId = data.preferredSupplierId ? Number(data.preferredSupplierId) : null;
+
       const query = `
         INSERT INTO medicines (
           pharmacy_id, name, generic_name, category, strength, sku, barcode, 
-          current_stock, minimum_stock, mrp, selling_price, image_url, hsn_code, gst_rate, manufacturer, expiry_date
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+          current_stock, minimum_stock, mrp, selling_price, image_url, hsn_code, gst_rate, manufacturer, expiry_date,
+          preferred_distributor_id, preferred_supplier_id
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
         RETURNING id, pharmacy_id as "pharmacyId", name, generic_name as "genericName", 
                   category, strength, sku, barcode, current_stock as "currentStock", 
                   minimum_stock as "minimumStock", COALESCE(mrp, selling_price) as "mrp", selling_price as "sellingPrice",
                   image_url as "imageUrl", hsn_code as "hsnCode", gst_rate as "gstRate",
-                  manufacturer, expiry_date as "expiryDate", created_at as "createdAt", updated_at as "updatedAt"
+                  manufacturer, expiry_date as "expiryDate",
+                  preferred_distributor_id as "preferredDistributorId", preferred_supplier_id as "preferredSupplierId",
+                  created_at as "createdAt", updated_at as "updatedAt"
       `;
 
       const values = [
@@ -510,7 +521,9 @@ export class MedicineService {
         data.hsnCode || '30049099', 
         gstRate,
         data.manufacturer || null, 
-        parsedExpiry
+        parsedExpiry,
+        Number.isInteger(preferredDistributorId) && preferredDistributorId! > 0 ? preferredDistributorId : null,
+        Number.isInteger(preferredSupplierId) && preferredSupplierId! > 0 ? preferredSupplierId : null
       ];
 
       const result = await client.query(query, values);
@@ -614,6 +627,16 @@ export class MedicineService {
       fields.push(`expiry_date = $${queryIndex++}`);
       values.push(data.expiryDate === '' ? null : parseExpiryDate(data.expiryDate));
     }
+    if (data.preferredDistributorId !== undefined) {
+      const distIdNum = Number(data.preferredDistributorId);
+      fields.push(`preferred_distributor_id = $${queryIndex++}`);
+      values.push(Number.isInteger(distIdNum) && distIdNum > 0 ? distIdNum : null);
+    }
+    if (data.preferredSupplierId !== undefined) {
+      const supIdNum = Number(data.preferredSupplierId);
+      fields.push(`preferred_supplier_id = $${queryIndex++}`);
+      values.push(Number.isInteger(supIdNum) && supIdNum > 0 ? supIdNum : null);
+    }
 
     if (fields.length === 0) {
       // Nothing to update
@@ -632,7 +655,9 @@ export class MedicineService {
                 category, strength, sku, barcode, current_stock as "currentStock", 
                 minimum_stock as "minimumStock", COALESCE(mrp, selling_price) as "mrp", selling_price as "sellingPrice",
                 image_url as "imageUrl", hsn_code as "hsnCode", gst_rate as "gstRate",
-                manufacturer, expiry_date as "expiryDate", created_at as "createdAt", updated_at as "updatedAt"
+                manufacturer, expiry_date as "expiryDate",
+                preferred_distributor_id as "preferredDistributorId", preferred_supplier_id as "preferredSupplierId",
+                created_at as "createdAt", updated_at as "updatedAt"
     `;
     const result = await pool.query(query, values);
     const updated = result.rows[0];
@@ -797,7 +822,8 @@ export class MedicineService {
       sku?: string;
       manufacturer?: string;
     }>,
-    duplicateMode: 'add' | 'skip' | 'replace' = 'add'
+    duplicateMode: 'add' | 'skip' | 'replace' = 'add',
+    distributorId: number | null = null
   ) {
     const client = await pool.connect();
     let importedCount = 0;
@@ -1023,11 +1049,12 @@ export class MedicineService {
                selling_price = COALESCE(NULLIF(v.selling_price, 0), m.selling_price),
                mrp = COALESCE(NULLIF(v.mrp, 0), m.mrp),
                barcode = COALESCE(m.barcode, v.barcode),
+               preferred_distributor_id = COALESCE(m.preferred_distributor_id, $7),
                updated_at = CURRENT_TIMESTAMP
            FROM UNNEST($1::int[], $2::int[], $3::numeric[], $4::numeric[], $5::text[])
              AS v(id, delta, selling_price, mrp, barcode)
            WHERE m.id = v.id AND m.pharmacy_id = $6`,
-          [ids, deltas, sellings, mrps, barcodes, pharmacyId]
+          [ids, deltas, sellings, mrps, barcodes, pharmacyId, distributorId && distributorId > 0 ? distributorId : null]
         );
       }
 
@@ -1038,10 +1065,10 @@ export class MedicineService {
         const insertMedRes = await client.query(
           `INSERT INTO medicines (
             pharmacy_id, name, generic_name, category, strength, sku, barcode,
-            current_stock, minimum_stock, mrp, selling_price, hsn_code, gst_rate, manufacturer, expiry_date
+            current_stock, minimum_stock, mrp, selling_price, hsn_code, gst_rate, manufacturer, expiry_date, preferred_distributor_id
           )
           SELECT $1, name, generic_name, category, strength, sku, barcode,
-                 qty, 10, mrp, selling_price, hsn_code, gst_rate, manufacturer, expiry_date
+                 qty, 10, mrp, selling_price, hsn_code, gst_rate, manufacturer, expiry_date, $15
           FROM UNNEST(
             $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[],
             $8::int[], $9::numeric[], $10::numeric[], $11::text[], $12::numeric[], $13::text[], $14::date[]
@@ -1062,6 +1089,7 @@ export class MedicineService {
             list.map(x => x.gstRate),
             list.map(x => x.manufacturer),
             list.map(x => x.parsedExpDate),
+            distributorId && distributorId > 0 ? distributorId : null,
           ]
         );
         for (const row of insertMedRes.rows) {
@@ -1601,5 +1629,80 @@ Return ONLY a valid JSON object (no markdown) with accurate pharmacological meta
     }
     autofillCache.set(cacheKey, { data: resultPayload, expiresAt: Date.now() + 24 * 60 * 60 * 1000 });
     return resultPayload;
+  }
+
+  /**
+   * Permanently links a medicine (by ID or name) to a preferred Distributor / Agency
+   * so Medicine Sales, Expiry & Return, and Dead Stock always display its Agency.
+   */
+  static async assignMedicineDistributor(
+    pharmacyId: number,
+    data: { medicineId?: number | null; medicineName?: string | null; distributorId?: number | null }
+  ) {
+    const cleanDistId = data.distributorId && Number(data.distributorId) > 0 ? Number(data.distributorId) : null;
+    let resolvedDistributorName: string | null = null;
+    let resolvedDistributorPhone: string | null = null;
+    let resolvedSupplierId: number | null = null;
+
+    if (cleanDistId) {
+      const distRes = await pool.query(
+        `SELECT id, name, whatsapp_number FROM distributors WHERE id = $1 AND pharmacy_id = $2 LIMIT 1`,
+        [cleanDistId, pharmacyId]
+      );
+      if (distRes.rows.length === 0) {
+        const err: any = new Error('Distributor not found in this pharmacy store');
+        err.statusCode = 404;
+        throw err;
+      }
+      resolvedDistributorName = distRes.rows[0].name;
+      resolvedDistributorPhone = distRes.rows[0].whatsapp_number || null;
+
+      const supRes = await pool.query(
+        `SELECT id FROM suppliers WHERE pharmacy_id = $1 AND LOWER(TRIM(supplier_name)) = LOWER(TRIM($2)) LIMIT 1`,
+        [pharmacyId, resolvedDistributorName]
+      );
+      if (supRes.rows.length > 0) {
+        resolvedSupplierId = Number(supRes.rows[0].id);
+      }
+    }
+
+    const medIdNum = data.medicineId && Number(data.medicineId) > 0 ? Number(data.medicineId) : null;
+    const baseName = data.medicineName ? String(data.medicineName).split(' (Loose')[0].trim() : '';
+
+    let updateRes;
+    if (medIdNum) {
+      updateRes = await pool.query(
+        `UPDATE medicines
+         SET preferred_distributor_id = $1,
+             preferred_supplier_id = $2,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = $3 AND pharmacy_id = $4
+         RETURNING id, name`,
+        [cleanDistId, resolvedSupplierId, medIdNum, pharmacyId]
+      );
+    } else if (baseName) {
+      updateRes = await pool.query(
+        `UPDATE medicines
+         SET preferred_distributor_id = $1,
+             preferred_supplier_id = $2,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE pharmacy_id = $3 AND LOWER(TRIM(name)) = LOWER(TRIM($4))
+         RETURNING id, name`,
+        [cleanDistId, resolvedSupplierId, pharmacyId, baseName]
+      );
+    } else {
+      const err: any = new Error('Either medicineId or medicineName is required');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    return {
+      updatedCount: updateRes.rows.length,
+      medicineId: updateRes.rows[0]?.id ? Number(updateRes.rows[0].id) : medIdNum,
+      distributorId: cleanDistId,
+      supplierId: resolvedSupplierId,
+      distributorName: resolvedDistributorName,
+      distributorPhone: resolvedDistributorPhone,
+    };
   }
 }

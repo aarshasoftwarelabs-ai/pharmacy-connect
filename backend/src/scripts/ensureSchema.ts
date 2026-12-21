@@ -233,6 +233,10 @@ export const ensureSchema = async () => {
       );
       CREATE INDEX IF NOT EXISTS idx_distributors_pharmacy ON distributors(pharmacy_id);
 
+      ALTER TABLE medicines ADD COLUMN IF NOT EXISTS preferred_distributor_id INTEGER REFERENCES distributors(id) ON DELETE SET NULL;
+      ALTER TABLE medicines ADD COLUMN IF NOT EXISTS preferred_supplier_id INTEGER REFERENCES suppliers(id) ON DELETE SET NULL;
+      CREATE INDEX IF NOT EXISTS idx_medicines_pref_distributor ON medicines(preferred_distributor_id);
+
       CREATE TABLE IF NOT EXISTS distributor_returns (
           id SERIAL PRIMARY KEY,
           pharmacy_id INTEGER NOT NULL REFERENCES pharmacies(id) ON DELETE CASCADE,

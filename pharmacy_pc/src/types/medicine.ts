@@ -26,6 +26,9 @@ export interface Medicine {
   gstRate?: number;
   imageUrl?: string;
   expiryDate?: string;
+  preferredDistributorId?: number | null;
+  preferredSupplierId?: number | null;
+  distributorName?: string | null;
   createdAt: string;
   updatedAt: string;
   batches?: Array<{

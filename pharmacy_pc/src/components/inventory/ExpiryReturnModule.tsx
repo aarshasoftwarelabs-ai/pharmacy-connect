@@ -28,6 +28,7 @@ import {
 } from '../../services/distributorService';
 import { printReturnChallan } from '../../utils/printUtils';
 import { sendDistributorReturnWhatsApp } from '../../utils/whatsappUtils';
+import { assignMedicineDistributor } from '../../services/medicineService';
 import { Medicine } from '../../types/medicine';
 
 interface ExpiryReturnModuleProps {
@@ -661,6 +662,11 @@ export default function ExpiryReturnModule({ fallbackMedicines = [], onStockUpda
                                 if (val > 0 && !selectedDistributorId) {
                                   setSelectedDistributorId(val);
                                 }
+                                void assignMedicineDistributor({
+                                  medicineId: item.medicineId,
+                                  medicineName: item.medicineName,
+                                  distributorId: val > 0 ? val : null,
+                                }).catch(() => {});
                               }}
                               className="w-40 px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                             >

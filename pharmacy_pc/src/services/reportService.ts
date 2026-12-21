@@ -31,6 +31,8 @@ export interface MedicineSalesReportItem {
   medicineName: string;
   quantitySold: number;
   totalSales: number;
+  medicineId?: number | null;
+  distributorId?: number | null;
   supplierId?: number | null;
   distributorName?: string | null;
   distributorPhone?: string | null;

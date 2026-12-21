@@ -231,12 +231,14 @@ export class DistributorService {
           WHEN (COALESCE(mb.expiry_date, m.expiry_date) - CURRENT_DATE) <= 60 THEN 'WARNING_60'
           ELSE 'UPCOMING_90'
         END as "expiryStatus",
-        sup."supplierId",
-        sup."distributorId",
-        sup."distributorName",
-        sup."distributorPhone",
+        COALESCE(ps.id, sup."supplierId") as "supplierId",
+        COALESCE(pd.id, sup."distributorId") as "distributorId",
+        COALESCE(pd.name, ps.supplier_name, sup."distributorName") as "distributorName",
+        COALESCE(NULLIF(TRIM(pd.whatsapp_number), ''), NULLIF(TRIM(ps.mobile), ''), sup."distributorPhone") as "distributorPhone",
         sup."lastInvoiceNumber"
       FROM medicines m
+      LEFT JOIN distributors pd ON pd.id = m.preferred_distributor_id
+      LEFT JOIN suppliers ps ON ps.id = m.preferred_supplier_id
       LEFT JOIN medicine_batches mb ON mb.medicine_id = m.id AND mb.available_quantity > 0
       LEFT JOIN LATERAL (
         SELECT

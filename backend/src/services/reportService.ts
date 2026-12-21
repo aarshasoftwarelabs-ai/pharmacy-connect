@@ -350,23 +350,35 @@ export class ReportService {
       )
       SELECT
         sales.*,
-        sup."supplierId",
-        sup."distributorName",
-        sup."distributorPhone",
+        m.id as "medicineId",
+        COALESCE(pd.id, sup."distributorId") as "distributorId",
+        COALESCE(ps.id, sup."supplierId") as "supplierId",
+        COALESCE(pd.name, ps.supplier_name, sup."distributorName") as "distributorName",
+        COALESCE(NULLIF(TRIM(pd.whatsapp_number), ''), NULLIF(TRIM(ps.mobile), ''), sup."distributorPhone") as "distributorPhone",
         sup."lastInvoiceNumber"
       FROM sales
+      LEFT JOIN medicines m
+        ON m.pharmacy_id = $1
+       AND LOWER(TRIM(m.name)) = LOWER(TRIM(SPLIT_PART(sales."medicineName", ' (Loose', 1)))
+      LEFT JOIN distributors pd ON pd.id = m.preferred_distributor_id
+      LEFT JOIN suppliers ps ON ps.id = m.preferred_supplier_id
       LEFT JOIN LATERAL (
         SELECT
           s.id as "supplierId",
+          d.id as "distributorId",
           s.supplier_name as "distributorName",
-          COALESCE(NULLIF(TRIM(s.mobile), ''), NULLIF(TRIM(s.alternate_phone), '')) as "distributorPhone",
+          COALESCE(NULLIF(TRIM(d.whatsapp_number), ''), NULLIF(TRIM(s.mobile), ''), NULLIF(TRIM(s.alternate_phone), '')) as "distributorPhone",
           p.invoice_number as "lastInvoiceNumber"
         FROM purchase_items pi
         JOIN purchase_invoices p ON pi.purchase_invoice_id = p.id
         JOIN suppliers s ON p.supplier_id = s.id
         LEFT JOIN medicines med ON pi.medicine_id = med.id
+        LEFT JOIN distributors d ON d.pharmacy_id = $1 AND LOWER(TRIM(d.name)) = LOWER(TRIM(s.supplier_name))
         WHERE p.pharmacy_id = $1
-          AND LOWER(TRIM(COALESCE(med.name, ''))) = LOWER(TRIM(SPLIT_PART(sales."medicineName", ' (Loose', 1)))
+          AND (
+            (m.id IS NOT NULL AND pi.medicine_id = m.id)
+            OR LOWER(TRIM(COALESCE(med.name, ''))) = LOWER(TRIM(SPLIT_PART(sales."medicineName", ' (Loose', 1)))
+          )
         ORDER BY p.invoice_date DESC NULLS LAST, pi.id DESC
         LIMIT 1
       ) sup ON TRUE
@@ -376,6 +388,8 @@ export class ReportService {
     const result = await pool.query(query, values);
     return result.rows.map(row => ({
       ...row,
+      medicineId: row.medicineId ? Number(row.medicineId) : null,
+      distributorId: row.distributorId ? Number(row.distributorId) : null,
       supplierId: row.supplierId ? Number(row.supplierId) : null,
       distributorName: row.distributorName || null,
       distributorPhone: row.distributorPhone || null,
@@ -940,10 +954,10 @@ export class ReportService {
         ) as "nearestExpiry",
         (SELECT id FROM medicine_batches WHERE medicine_id = m.id AND available_quantity > 0 ORDER BY expiry_date ASC NULLS LAST, id ASC LIMIT 1) as "nearestBatchId",
         (SELECT batch_number FROM medicine_batches WHERE medicine_id = m.id AND available_quantity > 0 ORDER BY expiry_date ASC NULLS LAST, id ASC LIMIT 1) as "nearestBatchNumber",
-        sup."supplierId",
-        sup."distributorId",
-        sup."distributorName",
-        sup."distributorPhone",
+        COALESCE(ps.id, sup."supplierId") as "supplierId",
+        COALESCE(pd.id, sup."distributorId") as "distributorId",
+        COALESCE(pd.name, ps.supplier_name, sup."distributorName") as "distributorName",
+        COALESCE(NULLIF(TRIM(pd.whatsapp_number), ''), NULLIF(TRIM(ps.mobile), ''), sup."distributorPhone") as "distributorPhone",
         sup."lastInvoiceNumber",
         sup."lastPurchaseDate",
         m.created_at as "createdAt",
@@ -964,6 +978,8 @@ export class ReportService {
             AND b.payment_status != 'CANCELLED'
         ) as "soldLast90Days"
       FROM medicines m
+      LEFT JOIN distributors pd ON pd.id = m.preferred_distributor_id
+      LEFT JOIN suppliers ps ON ps.id = m.preferred_supplier_id
       LEFT JOIN LATERAL (
         SELECT
           s.id as "supplierId",

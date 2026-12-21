@@ -27,6 +27,7 @@ router.get('/dead-stock', authenticate, requirePermission('MEDICINES_VIEW'), Med
 router.post('/', authenticate, requirePermission('MEDICINES_CREATE'), requireActiveLicense, MedicineController.createMedicine);
 router.post('/bulk-import', authenticate, requirePermission('MEDICINES_CREATE'), requireActiveLicense, MedicineController.bulkImport);
 router.post('/generate-barcodes', authenticate, requirePermission('MEDICINES_EDIT'), requireActiveLicense, MedicineController.generateBarcodes);
+router.patch('/assign-distributor', authenticate, requirePermission('MEDICINES_EDIT'), requireActiveLicense, MedicineController.assignDistributor);
 router.put('/:id', authenticate, requirePermission('MEDICINES_EDIT'), requireActiveLicense, MedicineController.updateMedicine);
 router.delete('/:id', authenticate, requirePermission('MEDICINES_DELETE'), requireActiveLicense, MedicineController.deleteMedicine);
 

@@ -48,7 +48,8 @@ export type BulkImportDuplicateMode = 'skip' | 'add' | 'replace';
 
 export const bulkImportMedicines = async (
   items: any[],
-  duplicateMode: BulkImportDuplicateMode = 'skip'
+  duplicateMode: BulkImportDuplicateMode = 'skip',
+  distributorId?: number | null
 ): Promise<{
   success: boolean;
   importedCount: number;
@@ -60,7 +61,7 @@ export const bulkImportMedicines = async (
 }> => {
   const response = await apiFetch(`${API_BASE_URL}/medicines/bulk-import`, {
     method: 'POST',
-    body: JSON.stringify({ items, duplicateMode }),
+    body: JSON.stringify({ items, duplicateMode, ...(distributorId ? { distributorId } : {}) }),
   });
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
@@ -185,6 +186,31 @@ export const fetchDeadStock = async (minDays = 30): Promise<DeadStockResponse> =
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({}));
     throw new Error(errorData.error || errorData.message || 'Failed to fetch dead stock');
+  }
+  const result = await response.json();
+  return result.data;
+};
+
+export const assignMedicineDistributor = async (payload: {
+  medicineId?: number | null;
+  medicineName?: string | null;
+  distributorId: number | null;
+}): Promise<{
+  updatedCount: number;
+  medicineId: number | null;
+  distributorId: number | null;
+  supplierId: number | null;
+  distributorName: string | null;
+  distributorPhone: string | null;
+}> => {
+  const response = await apiFetch(`${API_BASE_URL}/medicines/assign-distributor`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.error || errorData.message || 'Failed to assign distributor');
   }
   const result = await response.json();
   return result.data;

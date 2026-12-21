@@ -5,6 +5,7 @@ import { X, Save, Sparkles, Wand2, Loader2, Image as ImageIcon, ChevronDown, Sca
 import ModernDatePicker from '../ui/ModernDatePicker';
 import LiveWebcamScanModal from './LiveWebcamScanModal';
 import { lookupMedicineByBarcode, smartAutofillMedicine, scanMedicineBox, ScannedMedicineBoxData } from '../../services/medicineService';
+import { fetchDistributors, Distributor } from '../../services/distributorService';
 import { ALLOWED_GST_RATES, normalizeGstRate } from '../../utils/gstUtils';
 
 interface MedicineFormProps {
@@ -34,8 +35,10 @@ export default function MedicineForm({ medicine, existingMedicines = [], onClose
     status: 'Active',
     hsnCode: '',
     gstRate: 5,
+    preferredDistributorId: null,
   });
 
+  const [distributors, setDistributors] = useState<Distributor[]>([]);
   const [isSmartLoading, setIsSmartLoading] = useState(false);
   const [isScanningImage, setIsScanningImage] = useState(false);
   const [isWebcamModalOpen, setIsWebcamModalOpen] = useState(false);
@@ -45,8 +48,18 @@ export default function MedicineForm({ medicine, existingMedicines = [], onClose
   const [openDropdown, setOpenDropdown] = useState<'category' | 'gstRate' | null>(null);
 
   useEffect(() => {
+    fetchDistributors()
+      .then((list) => setDistributors(Array.isArray(list) ? list : []))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (medicine) {
-      setFormData({ ...medicine, gstRate: normalizeGstRate(medicine.gstRate) });
+      setFormData({
+        ...medicine,
+        preferredDistributorId: medicine.preferredDistributorId ?? null,
+        gstRate: normalizeGstRate(medicine.gstRate),
+      });
       if (medicine.barcode && !medicine.name) {
         handleBarcodeLookup(medicine.barcode);
       }
@@ -548,6 +561,27 @@ export default function MedicineForm({ medicine, existingMedicines = [], onClose
                 <div className="sm:col-span-2">
                   <label htmlFor="hsnCode" className={labelClass}>HSN/SAC Code</label>
                   <input type="text" name="hsnCode" id="hsnCode" placeholder="Optional" value={formData.hsnCode || ''} onChange={handleChange} className={inputClass} />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label htmlFor="preferredDistributorId" className={labelClass}>Distributor / Agency</label>
+                  <select
+                    name="preferredDistributorId"
+                    id="preferredDistributorId"
+                    value={formData.preferredDistributorId ?? ''}
+                    onChange={(e) =>
+                      setFormData((prev) => ({
+                        ...prev,
+                        preferredDistributorId: e.target.value ? Number(e.target.value) : null,
+                      }))
+                    }
+                    className={inputClass}
+                  >
+                    <option value="">-- Optional / None --</option>
+                    {distributors.map((d) => (
+                      <option key={d.id} value={d.id}>{d.name}</option>
+                    ))}
+                  </select>
                 </div>
 
                 <div className="sm:col-span-6 border-t border-slate-100 pt-6">

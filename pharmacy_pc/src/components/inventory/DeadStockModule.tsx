@@ -21,7 +21,7 @@ import {
   Ban,
   Building2
 } from 'lucide-react';
-import { fetchDeadStock, DeadStockItem, DeadStockResponse } from '../../services/medicineService';
+import { fetchDeadStock, assignMedicineDistributor, DeadStockItem, DeadStockResponse } from '../../services/medicineService';
 import { fetchDistributors, createDistributorReturn, Distributor, DistributorReturn } from '../../services/distributorService';
 import { PharmacyProfile } from '../../services/pharmacyService';
 import { printReturnChallan } from '../../utils/printUtils';
@@ -692,6 +692,11 @@ export default function DeadStockModule({ pharmacy, onOpenReturnModule }: DeadSt
                                 else delete next[item.id];
                                 return next;
                               });
+                              void assignMedicineDistributor({
+                                medicineId: item.id,
+                                medicineName: item.name,
+                                distributorId: val > 0 ? val : null,
+                              }).catch(() => {});
                             }}
                             className="w-36 px-2 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-[11px] font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                           >

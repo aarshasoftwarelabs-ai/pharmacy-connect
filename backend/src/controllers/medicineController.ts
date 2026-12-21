@@ -72,7 +72,7 @@ export class MedicineController {
   static async bulkImport(req: Request, res: Response, next: NextFunction) {
     try {
       const pharmacyId = resolveScopedPharmacyId(req as AuthenticatedRequest);
-      const { items, duplicateMode } = req.body;
+      const { items, duplicateMode, distributorId } = req.body;
       if (!items || !Array.isArray(items) || items.length === 0) {
         return res.status(400).json({ error: 'Items array is required for bulk import' });
       }
@@ -82,7 +82,8 @@ export class MedicineController {
           ? duplicateMode
           : 'add';
 
-      const result = await MedicineService.bulkImportMedicines(pharmacyId, items, mode);
+      const parsedDistId = distributorId && Number(distributorId) > 0 ? Number(distributorId) : null;
+      const result = await MedicineService.bulkImportMedicines(pharmacyId, items, mode, parsedDistId);
       res.status(200).json(result);
     } catch (error) {
       next(error);
@@ -94,6 +95,20 @@ export class MedicineController {
       const pharmacyId = resolveScopedPharmacyId(req as AuthenticatedRequest);
       const result = await MedicineService.generateMissingBarcodes(pharmacyId);
       res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async assignDistributor(req: Request, res: Response, next: NextFunction) {
+    try {
+      const pharmacyId = resolveScopedPharmacyId(req as AuthenticatedRequest);
+      const result = await MedicineService.assignMedicineDistributor(pharmacyId, {
+        medicineId: req.body?.medicineId,
+        medicineName: req.body?.medicineName,
+        distributorId: req.body?.distributorId,
+      });
+      res.status(200).json({ success: true, data: result });
     } catch (error) {
       next(error);
     }

@@ -449,6 +449,24 @@ export class PurchaseController {
         ]
       );
 
+      // Link purchased medicines permanently to this supplier (and matching distributor)
+      const purchasedMedIds = resolvedItems.map(r => r.medicineId).filter(id => Number.isInteger(id) && id > 0);
+      if (purchasedMedIds.length > 0) {
+        await client.query(
+          `UPDATE medicines m
+           SET preferred_supplier_id = $1,
+               preferred_distributor_id = COALESCE(
+                 (SELECT d.id FROM distributors d
+                  JOIN suppliers s ON LOWER(TRIM(d.name)) = LOWER(TRIM(s.supplier_name))
+                  WHERE d.pharmacy_id = $2 AND s.id = $1 LIMIT 1),
+                 m.preferred_distributor_id
+               ),
+               updated_at = NOW()
+           WHERE m.pharmacy_id = $2 AND m.id = ANY($3::int[])`,
+          [supplier_id, pharmacyId, purchasedMedIds]
+        );
+      }
+
       // Update supplier outstanding balance in real time
       if (invBalance > 0) {
         await client.query(

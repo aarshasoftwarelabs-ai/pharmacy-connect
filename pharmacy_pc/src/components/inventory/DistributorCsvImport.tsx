@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { 
   Upload, 
   Download, 
@@ -15,9 +15,11 @@ import {
   ArrowUpRight,
   FolderSync,
   Plus,
-  ShieldCheck
+  ShieldCheck,
+  Building2
 } from 'lucide-react';
 import { bulkImportMedicines, BulkImportDuplicateMode } from '../../services/medicineService';
+import { fetchDistributors, Distributor } from '../../services/distributorService';
 import { Medicine } from '../../types/medicine';
 import { ALLOWED_GST_RATES, DEFAULT_GST_RATE, normalizeGstRate } from '../../utils/gstUtils';
 import {
@@ -55,6 +57,14 @@ export default function DistributorCsvImport({ existingMedicines = [], onSuccess
   const [file, setFile] = useState<File | null>(null);
   const [parsedRows, setParsedRows] = useState<ParsedMedicineRow[]>([]);
   const [duplicateMode, setDuplicateMode] = useState<BulkImportDuplicateMode>('skip');
+  const [distributors, setDistributors] = useState<Distributor[]>([]);
+  const [selectedDistributorId, setSelectedDistributorId] = useState<number | ''>('');
+
+  useEffect(() => {
+    fetchDistributors()
+      .then((list) => setDistributors(Array.isArray(list) ? list : []))
+      .catch(() => {});
+  }, []);
   const [csvPage, setCsvPage] = useState(1);
   const CSV_PAGE_SIZE = 50;
   const [importing, setImporting] = useState(false);
@@ -238,7 +248,7 @@ export default function DistributorCsvImport({ existingMedicines = [], onSuccess
       setError(null);
 
       const skippedByFilter = Math.max(0, validRows.length - activeCommitRows.length);
-      const result = await bulkImportMedicines(activeCommitRows, duplicateMode);
+      const result = await bulkImportMedicines(activeCommitRows, duplicateMode, selectedDistributorId || null);
       setImportResult({
         importedCount: result.importedCount,
         totalStockAdded: result.totalStockAdded,
@@ -533,6 +543,21 @@ export default function DistributorCsvImport({ existingMedicines = [], onSuccess
                     {opt.label}
                   </button>
                 ))}
+              </div>
+
+              <div className="flex items-center bg-white border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-bold text-slate-700">
+                <Building2 className="w-3.5 h-3.5 text-emerald-600 mr-1.5 shrink-0" />
+                <select
+                  aria-label="Import Agency (Optional)"
+                  value={selectedDistributorId}
+                  onChange={(e) => setSelectedDistributorId(e.target.value ? Number(e.target.value) : '')}
+                  className="bg-transparent border-0 focus:outline-none text-xs font-bold text-slate-700 pr-2 max-w-[190px]"
+                >
+                  <option value="">Agency: Optional / None</option>
+                  {distributors.map((d) => (
+                    <option key={d.id} value={d.id}>{d.name}</option>
+                  ))}
+                </select>
               </div>
 
               <button

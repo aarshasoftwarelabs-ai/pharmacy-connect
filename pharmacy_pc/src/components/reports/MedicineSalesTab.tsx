@@ -1,15 +1,26 @@
 import { useEffect, useState } from 'react';
 import { Search, Loader2, AlertCircle, ShoppingBag, ArrowUpDown, Building2 } from 'lucide-react';
 import { ReportService, ReportDateRange, MedicineSalesReportItem } from '../../services/reportService';
+import { fetchDistributors, Distributor } from '../../services/distributorService';
+import { assignMedicineDistributor } from '../../services/medicineService';
 import { getPharmacyId } from '../../config/development';
 
 export default function MedicineSalesTab({ dateRange }: { dateRange: ReportDateRange }) {
   const [data, setData] = useState<MedicineSalesReportItem[]>([]);
+  const [distributors, setDistributors] = useState<Distributor[]>([]);
+  const [assigningKey, setAssigningKey] = useState<string | null>(null);
+  const [assignError, setAssignError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [sortBy, setSortBy] = useState<'quantity' | 'sales'>('quantity');
   const [selectedAgency, setSelectedAgency] = useState<string>('ALL');
+
+  useEffect(() => {
+    fetchDistributors()
+      .then((list) => setDistributors(Array.isArray(list) ? list : []))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -28,6 +39,36 @@ export default function MedicineSalesTab({ dateRange }: { dateRange: ReportDateR
     const timer = setTimeout(() => fetchData(), 300);
     return () => clearTimeout(timer);
   }, [dateRange.from, dateRange.to, search, sortBy]);
+
+  const handleAssignAgency = async (item: MedicineSalesReportItem, distributorIdVal: number | null) => {
+    const baseKey = item.medicineName.split(' (Loose')[0].trim().toLowerCase();
+    try {
+      setAssigningKey(item.medicineName);
+      setAssignError(null);
+      const res = await assignMedicineDistributor({
+        medicineId: item.medicineId ?? null,
+        medicineName: item.medicineName,
+        distributorId: distributorIdVal,
+      });
+      setData((prev) =>
+        prev.map((row) =>
+          row.medicineName.split(' (Loose')[0].trim().toLowerCase() === baseKey
+            ? {
+                ...row,
+                distributorId: res.distributorId,
+                supplierId: res.supplierId,
+                distributorName: res.distributorName,
+                distributorPhone: res.distributorPhone,
+              }
+            : row
+        )
+      );
+    } catch (err: any) {
+      setAssignError(err?.response?.data?.error || err?.message || 'Failed to assign distributor / agency');
+    } finally {
+      setAssigningKey(null);
+    }
+  };
 
   const agencies = Array.from(
     new Set(data.map((d) => d.distributorName).filter((v): v is string => Boolean(v && v.trim())))
@@ -86,6 +127,13 @@ export default function MedicineSalesTab({ dateRange }: { dateRange: ReportDateR
         </div>
       </div>
 
+      {assignError && (
+        <div className="px-3.5 py-2 rounded-lg bg-rose-50 border border-rose-200 text-xs font-medium text-rose-700 flex items-center justify-between">
+          <span>{assignError}</span>
+          <button onClick={() => setAssignError(null)} className="text-rose-500 hover:text-rose-700 font-bold ml-3">Dismiss</button>
+        </div>
+      )}
+
       {loading ? (
         <div className="flex justify-center items-center h-48">
           <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
@@ -122,26 +170,58 @@ export default function MedicineSalesTab({ dateRange }: { dateRange: ReportDateR
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {filteredData.map((item, idx) => (
-                <tr key={idx} className="hover:bg-slate-50 transition-colors">
-                  <td className="px-4 py-3 text-sm font-medium text-slate-900">{item.medicineName}</td>
-                  <td className="px-4 py-3 text-xs">
-                    {item.distributorName ? (
-                      <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold">
-                        <Building2 className="w-3 h-3 text-emerald-600 shrink-0" />
-                        <span>{item.distributorName}</span>
+              {filteredData.map((item, idx) => {
+                const matchedDist = item.distributorId
+                  ? distributors.find((d) => d.id === item.distributorId)
+                  : item.distributorName
+                  ? distributors.find((d) => d.name.trim().toLowerCase() === item.distributorName!.trim().toLowerCase())
+                  : undefined;
+                const selectValue = matchedDist
+                  ? String(matchedDist.id)
+                  : item.distributorName
+                  ? '__current'
+                  : '';
+                const isSaving = assigningKey === item.medicineName;
+
+                return (
+                  <tr key={idx} className="hover:bg-slate-50 transition-colors">
+                    <td className="px-4 py-3 text-sm font-medium text-slate-900">{item.medicineName}</td>
+                    <td className="px-4 py-3 text-xs">
+                      <div className="flex items-center gap-1.5">
+                        <select
+                          aria-label={`Agency for ${item.medicineName}`}
+                          value={selectValue}
+                          disabled={isSaving}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val === '__current') return;
+                            handleAssignAgency(item, val ? Number(val) : null);
+                          }}
+                          className={`text-xs font-semibold rounded-lg px-2.5 py-1.5 border outline-none transition-colors max-w-[230px] cursor-pointer ${
+                            selectValue
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:border-emerald-300'
+                              : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+                          } ${isSaving ? 'opacity-60' : ''}`}
+                        >
+                          <option value="">Direct / Opening Stock</option>
+                          {selectValue === '__current' && item.distributorName && (
+                            <option value="__current" disabled>{item.distributorName}</option>
+                          )}
+                          {distributors.map((d) => (
+                            <option key={d.id} value={String(d.id)}>{d.name}</option>
+                          ))}
+                        </select>
+                        {isSaving && <Loader2 className="w-3.5 h-3.5 text-emerald-600 animate-spin shrink-0" />}
                       </div>
-                    ) : (
-                      <span className="text-slate-400 font-medium">Direct / Opening Stock</span>
-                    )}
-                    {item.distributorPhone && (
-                      <div className="text-[11px] text-slate-400 mt-0.5 pl-1">{item.distributorPhone}</div>
-                    )}
-                  </td>
-                  <td className="px-4 py-3 text-sm font-bold text-slate-700 text-right">{item.quantitySold}</td>
-                  <td className="px-4 py-3 text-sm font-bold text-emerald-600 text-right">₹{item.totalSales.toFixed(2)}</td>
-                </tr>
-              ))}
+                      {item.distributorPhone && (
+                        <div className="text-[11px] text-slate-400 mt-0.5 pl-1">{item.distributorPhone}</div>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-sm font-bold text-slate-700 text-right">{item.quantitySold}</td>
+                    <td className="px-4 py-3 text-sm font-bold text-emerald-600 text-right">₹{item.totalSales.toFixed(2)}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
