@@ -615,16 +615,16 @@ export default function DeadStockModule({ pharmacy, onOpenReturnModule }: DeadSt
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold uppercase tracking-wider whitespace-nowrap">
                 <tr>
-                  <th className="px-5 py-3.5">Medicine Name</th>
-                  <th className="px-5 py-3.5">Distributor / Agency</th>
-                  <th className="px-5 py-3.5 text-center">Inactivity</th>
-                  <th className="px-5 py-3.5 text-center">Stock</th>
-                  <th className="px-5 py-3.5 text-right">Blocked Capital</th>
-                  <th className="px-5 py-3.5 text-right">Selling Value</th>
-                  <th className="px-5 py-3.5 text-center">Expiry Status</th>
-                  <th className="px-5 py-3.5 text-center">Smart Actions</th>
+                  <th className="px-4 py-3.5">Medicine Name</th>
+                  <th className="px-4 py-3.5">Distributor / Agency</th>
+                  <th className="px-4 py-3.5 text-center">Inactivity</th>
+                  <th className="px-4 py-3.5 text-center">Stock</th>
+                  <th className="px-4 py-3.5 text-right">Blocked Capital</th>
+                  <th className="px-4 py-3.5 text-right">Selling Value</th>
+                  <th className="px-4 py-3.5 text-center">Expiry Status</th>
+                  <th className="px-4 py-3.5 text-center">Smart Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -634,7 +634,7 @@ export default function DeadStockModule({ pharmacy, onOpenReturnModule }: DeadSt
                   return (
                     <tr key={item.id} className="hover:bg-slate-50/80 transition-colors">
                       {/* Name & Details */}
-                      <td className="px-5 py-4">
+                      <td className="px-4 py-4 whitespace-nowrap">
                         <div className="flex items-start gap-2.5">
                           <span className={`p-2 rounded-xl mt-0.5 shrink-0 ${
                             item.severity === 'CRITICAL' ? 'bg-red-100 text-red-600' : 'bg-amber-100 text-amber-700'
@@ -643,7 +643,7 @@ export default function DeadStockModule({ pharmacy, onOpenReturnModule }: DeadSt
                           </span>
                           <div>
                             <div className="flex items-center gap-2">
-                              <p className="font-bold text-slate-900 text-sm">{item.name}</p>
+                              <p className="font-bold text-slate-900 text-sm whitespace-nowrap">{item.name}</p>
                               {item.strength && (
                                 <span className="text-xs text-slate-500 font-medium">{item.strength}</span>
                               )}
@@ -667,12 +667,12 @@ export default function DeadStockModule({ pharmacy, onOpenReturnModule }: DeadSt
                       </td>
 
                       {/* Distributor / Agency */}
-                      <td className="px-5 py-4">
+                      <td className="px-4 py-4 whitespace-nowrap">
                         {item.distributorName ? (
                           <div>
-                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap">
                               <Building2 className="w-3 h-3 text-emerald-600 shrink-0" />
-                              {item.distributorName}
+                              <span>{item.distributorName}</span>
                             </span>
                             {(item.lastInvoiceNumber || item.distributorPhone) && (
                               <div className="text-[10px] text-slate-400 mt-1 pl-1">

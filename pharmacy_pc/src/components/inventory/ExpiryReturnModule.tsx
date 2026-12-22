@@ -580,8 +580,8 @@ export default function ExpiryReturnModule({ fallbackMedicines = [], onStockUpda
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                    <th className="py-3.5 px-4 w-10">
+                  <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold text-slate-500 uppercase tracking-wider whitespace-nowrap">
+                    <th className="py-3.5 px-3 w-10">
                       <button 
                         onClick={() => toggleSelectAll(filteredItems)}
                         className="text-slate-400 hover:text-indigo-600 flex items-center"
@@ -593,15 +593,15 @@ export default function ExpiryReturnModule({ fallbackMedicines = [], onStockUpda
                         )}
                       </button>
                     </th>
-                    <th className="py-3.5 px-4">Medicine Name</th>
-                    <th className="py-3.5 px-4">Distributor / Agency</th>
-                    <th className="py-3.5 px-4">Batch No</th>
-                    <th className="py-3.5 px-4">Expiry Date</th>
-                    <th className="py-3.5 px-4 text-center">Days Remaining</th>
-                    <th className="py-3.5 px-4 text-right">Available Qty</th>
-                    <th className="py-3.5 px-4 text-right">Purchase Rate</th>
-                    <th className="py-3.5 px-4 text-right">Return Value</th>
-                    <th className="py-3.5 px-4 text-right">1-Click Action</th>
+                    <th className="py-3.5 px-3">Medicine Name</th>
+                    <th className="py-3.5 px-3">Distributor / Agency</th>
+                    <th className="py-3.5 px-3">Batch No</th>
+                    <th className="py-3.5 px-3">Expiry Date</th>
+                    <th className="py-3.5 px-3 text-center">Days Remaining</th>
+                    <th className="py-3.5 px-3 text-right">Available Qty</th>
+                    <th className="py-3.5 px-3 text-right">Purchase Rate</th>
+                    <th className="py-3.5 px-3 text-right">Return Value</th>
+                    <th className="py-3.5 px-3 text-right">1-Click Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-sm">
@@ -617,7 +617,7 @@ export default function ExpiryReturnModule({ fallbackMedicines = [], onStockUpda
                           isSelected ? 'bg-indigo-50/40' : ''
                         }`}
                       >
-                        <td className="py-3.5 px-4">
+                        <td className="py-3.5 px-3">
                           <button 
                             type="button"
                             onClick={() => toggleSelect(item)}
@@ -630,19 +630,19 @@ export default function ExpiryReturnModule({ fallbackMedicines = [], onStockUpda
                             )}
                           </button>
                         </td>
-                        <td className="py-3.5 px-4">
-                          <div className="font-bold text-slate-800">{item.medicineName}</div>
-                          <div className="text-xs text-slate-400">{item.category || item.genericName || 'General Product'}</div>
+                        <td className="py-3.5 px-3 whitespace-nowrap">
+                          <div className="font-bold text-slate-800 whitespace-nowrap">{item.medicineName}</div>
+                          <div className="text-xs text-slate-400 whitespace-nowrap">{item.category || item.genericName || 'General Product'}</div>
                         </td>
-                        <td className="py-3.5 px-4">
+                        <td className="py-3.5 px-3 whitespace-nowrap">
                           {item.distributorName ? (
                             <div>
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 whitespace-nowrap">
                                 <Building2 className="w-3 h-3 text-emerald-600 shrink-0" />
-                                {item.distributorName}
+                                <span>{item.distributorName}</span>
                               </span>
                               {(item.lastInvoiceNumber || item.distributorPhone) && (
-                                <div className="text-[11px] text-slate-400 mt-0.5 pl-1">
+                                <div className="text-[11px] text-slate-400 mt-0.5 pl-1 whitespace-nowrap">
                                   {[item.lastInvoiceNumber ? `Inv: ${item.lastInvoiceNumber}` : null, item.distributorPhone].filter(Boolean).join(' • ')}
                                 </div>
                               )}
@@ -677,37 +677,37 @@ export default function ExpiryReturnModule({ fallbackMedicines = [], onStockUpda
                             </select>
                           )}
                         </td>
-                        <td className="py-3.5 px-4 font-mono font-bold text-xs text-slate-700">
+                        <td className="py-3.5 px-3 font-mono font-bold text-xs text-slate-700 whitespace-nowrap">
                           {item.batchNumber}
                         </td>
-                        <td className="py-3.5 px-4 text-xs font-medium text-slate-700">
+                        <td className="py-3.5 px-3 text-xs font-medium text-slate-700 whitespace-nowrap">
                           {new Date(item.expiryDate).toLocaleDateString()}
                         </td>
-                        <td className="py-3.5 px-4 text-center">
+                        <td className="py-3.5 px-3 text-center whitespace-nowrap">
                           {isExpired ? (
-                            <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-red-100 text-red-800">
+                            <span className="inline-block px-2.5 py-1 rounded-full text-xs font-bold bg-red-100 text-red-800 whitespace-nowrap">
                               Expired ({Math.abs(item.daysRemaining)}d ago)
                             </span>
                           ) : isCritical ? (
-                            <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
+                            <span className="inline-block px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 whitespace-nowrap">
                               {item.daysRemaining} days left
                             </span>
                           ) : (
-                            <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-800">
+                            <span className="inline-block px-2.5 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-800 whitespace-nowrap">
                               {item.daysRemaining} days left
                             </span>
                           )}
                         </td>
-                        <td className="py-3.5 px-4 text-right font-bold text-slate-800">
+                        <td className="py-3.5 px-3 text-right font-bold text-slate-800 whitespace-nowrap">
                           {item.quantity} Units
                         </td>
-                        <td className="py-3.5 px-4 text-right text-slate-600 font-medium">
+                        <td className="py-3.5 px-3 text-right text-slate-600 font-medium whitespace-nowrap">
                           ₹{Number(item.purchasePrice).toFixed(2)}
                         </td>
-                        <td className="py-3.5 px-4 text-right font-bold text-slate-900">
+                        <td className="py-3.5 px-3 text-right font-bold text-slate-900 whitespace-nowrap">
                           ₹{(item.quantity * item.purchasePrice).toFixed(2)}
                         </td>
-                        <td className="py-3.5 px-4 text-right">
+                        <td className="py-3.5 px-3 text-right whitespace-nowrap">
                           <div className="inline-flex items-center justify-end gap-1.5">
                             <button
                               type="button"
