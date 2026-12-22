@@ -24,7 +24,7 @@ import {
   MessageSquare,
   MessageCircle,
   History,
-  Receipt,
+  ReceiptIndianRupee,
   ChevronDown,
   FileText,
   Copy,
@@ -1033,7 +1033,7 @@ export default function Settings() {
             <div className="px-7 py-5 border-b border-slate-100/90 bg-white/70 backdrop-blur-md flex flex-wrap items-center justify-between gap-4 relative z-10">
               <div className="flex items-center space-x-3.5">
                 <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-600 via-emerald-500 to-teal-400 flex items-center justify-center text-white shadow-lg shadow-emerald-500/25 ring-4 ring-emerald-50 shrink-0">
-                  <Receipt className="w-6 h-6 stroke-[2.2]" />
+                  <ReceiptIndianRupee className="w-6 h-6 stroke-[2.2]" />
                 </div>
                 <div>
                   <div className="flex items-center gap-3">

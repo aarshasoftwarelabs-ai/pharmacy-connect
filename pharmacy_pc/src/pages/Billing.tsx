@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useMemo, useDeferredValue } from 'react';
 import { useOutletContext, useNavigate } from 'react-router-dom';
-import { Printer, MessageCircle, Receipt, User, Search, RefreshCw, Loader2, AlertCircle, X, Smartphone, Sparkles, CheckCircle2, Lock, FileDown } from 'lucide-react';
+import { Printer, MessageCircle, ReceiptIndianRupee, User, Search, RefreshCw, Loader2, AlertCircle, X, Smartphone, Sparkles, CheckCircle2, Lock, FileDown } from 'lucide-react';
 import { DashboardOutletContext } from '../services/pharmacyService';
 import { motion } from 'framer-motion';
 import { BillingService } from '../services/billingService';
@@ -332,7 +332,7 @@ export default function Billing() {
             <div className="p-5 border-b border-slate-100 bg-slate-50/60 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-600 flex items-center justify-center shrink-0">
-                  <Receipt className="w-5 h-5" />
+                  <ReceiptIndianRupee className="w-5 h-5" />
                 </div>
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
@@ -417,7 +417,7 @@ export default function Billing() {
             {filteredBills.length === 0 ? (
               <div className="flex flex-col items-center justify-center py-14 px-4">
                 <div className="w-16 h-16 bg-slate-50 rounded-2xl border-2 border-dashed border-slate-200 flex items-center justify-center mb-3">
-                  <Receipt className="w-7 h-7 text-slate-300" />
+                  <ReceiptIndianRupee className="w-7 h-7 text-slate-300" />
                 </div>
                 <p className="text-slate-600 font-bold text-sm">
                   {bills.length === 0 ? 'No bills created yet.' : 'No matching bills found.'}
@@ -541,7 +541,7 @@ export default function Billing() {
                                   className="p-1.5 text-slate-500 hover:text-emerald-600 bg-slate-50 hover:bg-emerald-50 rounded-lg border border-slate-200 transition-colors"
                                   title="Print POS Receipt"
                                 >
-                                  <Receipt className="w-4 h-4" />
+                                  <ReceiptIndianRupee className="w-4 h-4" />
                                 </button>
                                 <button
                                   onClick={() => handlePrint(bill, 'A4')}

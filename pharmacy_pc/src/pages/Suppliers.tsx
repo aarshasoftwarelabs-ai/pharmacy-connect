@@ -6,7 +6,7 @@ import { SupplierService, Supplier } from '../services/supplierService';
 import {
   Plus, Edit2, Trash2, Search, Building2, Phone, Mail, MapPin,
   CreditCard, CheckCircle2, AlertCircle, Copy, Check,
-  Eye, X, ShieldCheck, DollarSign, Sparkles, Clock,
+  Eye, X, ShieldCheck, IndianRupee, Sparkles, Clock,
   Landmark, RefreshCw, Layers
 } from 'lucide-react';
 
@@ -452,7 +452,7 @@ export default function Suppliers() {
         {/* Card 2 */}
         <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex items-center gap-4 hover:shadow-md transition-shadow">
           <div className="w-12 h-12 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center flex-shrink-0">
-            <DollarSign className="w-6 h-6" />
+            <IndianRupee className="w-6 h-6" />
           </div>
           <div>
             <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Outstanding</p>

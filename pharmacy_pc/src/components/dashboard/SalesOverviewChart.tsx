@@ -1,6 +1,6 @@
 import { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { TrendingUp, BarChart3, LineChart, Sparkles, Layers, IndianRupee, Receipt } from 'lucide-react';
+import { TrendingUp, BarChart3, LineChart, Sparkles, Layers, IndianRupee, ReceiptIndianRupee } from 'lucide-react';
 import { Bill } from '../../types/billing';
 
 interface SalesOverviewChartProps {
@@ -342,7 +342,7 @@ export default function SalesOverviewChart({ bills, className = '' }: SalesOverv
                           {formatCurrency(d.sales)}
                         </div>
                         <div className="mt-1 flex items-center justify-center gap-1.5 text-[11px] text-slate-300">
-                          <Receipt className="w-3 h-3 text-teal-400" />
+                          <ReceiptIndianRupee className="w-3 h-3 text-teal-400" />
                           <span>{d.billCount} {d.billCount === 1 ? 'Bill' : 'Bills'} generated</span>
                         </div>
                         {isPeak && (
@@ -415,7 +415,7 @@ export default function SalesOverviewChart({ bills, className = '' }: SalesOverv
 
         <div className="p-2 sm:p-3 bg-slate-50/80 rounded-2xl border border-slate-100 flex flex-col sm:flex-row items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl bg-purple-100 text-purple-700 flex items-center justify-center shrink-0">
-            <Receipt className="w-4 h-4" />
+            <ReceiptIndianRupee className="w-4 h-4" />
           </div>
           <div>
             <p className="text-[11px] font-semibold text-slate-400">Total Bills</p>

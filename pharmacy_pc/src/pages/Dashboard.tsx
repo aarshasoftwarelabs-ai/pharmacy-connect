@@ -5,7 +5,7 @@ import {
   PlusCircle, Users, Activity, FileBox, 
   ActivitySquare, Pill, 
   ArrowRight, Package, Loader2, AlertCircle, RefreshCw, 
-  UserCircle, CheckCircle2, Receipt, AlertTriangle,
+  UserCircle, CheckCircle2, ReceiptIndianRupee, AlertTriangle,
   Calendar, Wallet, TrendingUp, Sparkles
 } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -292,7 +292,7 @@ export default function Dashboard() {
             <div>
               <div className="flex items-center justify-between mb-4 relative z-10">
                 <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-500 to-indigo-600 text-white flex items-center justify-center shadow-lg shadow-blue-500/30 group-hover:scale-110 group-hover:rotate-3 transition-transform duration-300">
-                  <Receipt className="w-6 h-6" />
+                  <ReceiptIndianRupee className="w-6 h-6" />
                 </div>
                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-bold bg-blue-50 text-blue-700 border border-blue-200/60 shadow-sm">
                   Invoices
@@ -410,7 +410,7 @@ export default function Dashboard() {
             <div className="flex justify-between items-center mb-5 pb-3 border-b border-slate-100">
               <div className="flex items-center gap-2.5">
                 <div className="p-2.5 bg-indigo-50 text-indigo-600 rounded-2xl">
-                  <Receipt className="w-5 h-5" />
+                  <ReceiptIndianRupee className="w-5 h-5" />
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
@@ -432,7 +432,7 @@ export default function Dashboard() {
             <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
               {recentTimeline.length === 0 ? (
                 <div className="py-14 flex flex-col items-center justify-center text-slate-400 text-sm font-medium border-2 border-dashed border-slate-100 rounded-2xl">
-                  <Receipt className="w-8 h-8 text-slate-300 mb-2" />
+                  <ReceiptIndianRupee className="w-8 h-8 text-slate-300 mb-2" />
                   <p className="text-xs text-slate-500 font-semibold">No invoices generated yet today.</p>
                   <p className="text-[11px] text-slate-400 mt-0.5">Click below to start counter billing</p>
                 </div>
@@ -445,7 +445,7 @@ export default function Dashboard() {
                   >
                     <div className="flex items-center gap-3">
                       <div className="w-9 h-9 rounded-xl bg-white text-indigo-600 flex items-center justify-center shadow-xs shrink-0 group-hover:scale-105 transition-transform">
-                        <Receipt className="w-4 h-4 text-indigo-600" />
+                        <ReceiptIndianRupee className="w-4 h-4 text-indigo-600" />
                       </div>
                       <div>
                         <p className="text-xs font-bold text-slate-800 group-hover:text-indigo-900 transition-colors">
@@ -689,7 +689,7 @@ export default function Dashboard() {
                 <div className="p-3.5 rounded-2xl bg-slate-50/80 border border-slate-200/80">
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-[10px] font-extrabold text-slate-700 uppercase tracking-wider">Avg Bill Value</span>
-                    <Receipt className="w-3.5 h-3.5 text-slate-500" />
+                    <ReceiptIndianRupee className="w-3.5 h-3.5 text-slate-500" />
                   </div>
                   <h4 className="text-xl font-black text-slate-900">
                     ₹{todaysBills.length > 0 ? (todaysSalesValue / todaysBills.length).toFixed(0) : '0'}

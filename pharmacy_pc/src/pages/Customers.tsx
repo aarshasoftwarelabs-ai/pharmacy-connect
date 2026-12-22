@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useDeferredValue } from 'react';
-import { Users, Search, Filter, MoreVertical, Phone, AlertCircle, Loader2, Calendar, DollarSign, Activity, MessageCircle } from 'lucide-react';
+import { Users, Search, Filter, MoreVertical, Phone, AlertCircle, Loader2, Calendar, IndianRupee, Activity, MessageCircle } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { CustomerService, CustomerProfile } from '../services/customerService';
 import { RefillService, RefillReminder } from '../services/refillService';
@@ -281,7 +281,7 @@ export default function Customers() {
                             {customer.total_bills || 0} Bills
                           </div>
                           <div className="flex items-center text-xs text-slate-500">
-                            <DollarSign className="h-3.5 w-3.5 text-slate-400 mr-2" />
+                            <IndianRupee className="h-3.5 w-3.5 text-slate-400 mr-2" />
                             ₹{Number(customer.total_spend || 0).toFixed(2)}
                           </div>
                           {Number(customer.pending_udhar || 0) > 0 && (

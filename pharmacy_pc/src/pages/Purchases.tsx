@@ -4,7 +4,7 @@ import { SupplierService } from '../services/supplierService';
 import PaginationBar from '../components/ui/PaginationBar';
 import {
   Plus, Eye, Wand2, FileText, Package, X,
-  Search, ShieldCheck, DollarSign, Clock, CheckCircle2,
+  Search, ShieldCheck, IndianRupee, Clock, CheckCircle2,
   AlertCircle, RefreshCw, Sparkles, Printer, Copy, Check
 } from 'lucide-react';
 import { fetchMedicines } from '../services/medicineService';
@@ -1037,7 +1037,7 @@ export default function Purchases() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm flex items-center gap-4 hover:shadow-md transition-shadow">
           <div className="w-12 h-12 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center flex-shrink-0">
-            <DollarSign className="w-6 h-6" />
+            <IndianRupee className="w-6 h-6" />
           </div>
           <div>
             <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Total Purchases</p>
@@ -1302,7 +1302,7 @@ export default function Purchases() {
                               className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all"
                               title="Record due payment for this invoice"
                             >
-                              <DollarSign className="w-3.5 h-3.5" />
+                              <IndianRupee className="w-3.5 h-3.5" />
                               Pay Due
                             </button>
                           )}
@@ -2209,7 +2209,7 @@ export default function Purchases() {
                   onClick={() => openPayModal(viewInvoice)}
                   className="px-5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 shadow-sm"
                 >
-                  <DollarSign className="w-3.5 h-3.5" />
+                  <IndianRupee className="w-3.5 h-3.5" />
                   Record Payment (₹{parseFloat(viewInvoice.balance_amount || 0).toFixed(2)})
                 </button>
               )}

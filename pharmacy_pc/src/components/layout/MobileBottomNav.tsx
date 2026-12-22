@@ -3,7 +3,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { 
   LayoutDashboard, 
   Package, 
-  Receipt, 
+  ReceiptIndianRupee, 
   MoreHorizontal, 
   X, 
   FileText, 
@@ -106,7 +106,7 @@ export default function MobileBottomNav() {
               title="Fast Mobile POS Billing"
             >
               <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-pharmacy-700 via-pharmacy-600 to-emerald-400 text-white flex flex-col items-center justify-center shadow-lg shadow-pharmacy-600/40 active:scale-95 transition-all border-2 border-white ring-4 ring-pharmacy-100">
-                <Receipt className="w-6 h-6 stroke-[2.2]" />
+                <ReceiptIndianRupee className="w-6 h-6 stroke-[2.2]" />
                 <span className="text-[9px] font-black uppercase tracking-wider mt-0.5">BILL</span>
               </div>
             </button>
