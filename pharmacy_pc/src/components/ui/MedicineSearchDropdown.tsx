@@ -182,6 +182,10 @@ export default function MedicineSearchDropdown({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.ctrlKey || e.metaKey) {
+      return;
+    }
+
     if (e.key === 'Escape') {
       setIsOpen(false);
       return;

@@ -331,22 +331,19 @@ export default function OfflineBillForm({ onSuccess, catalogRefreshKey = 0 }: Pr
       if (showAiModal || createdBill) return;
 
       // 100% Keyboard POS Counter Shortcuts
-      if (e.key === 'F2') {
+      if (e.key === 'F2' || e.code === 'F2') {
         e.preventDefault();
-        barcodeInputRef.current?.focus();
-        barcodeInputRef.current?.select();
+        focusScanInput();
         return;
       }
-      if (e.key === 'F4') {
+      if (e.key === 'F4' || e.code === 'F4') {
         e.preventDefault();
         handleAddItem();
         return;
       }
-      if (e.key === 'F9' || ((e.ctrlKey || e.metaKey) && e.key === 'Enter')) {
+      if (e.key === 'F9' || e.code === 'F9' || ((e.ctrlKey || e.metaKey) && e.key === 'Enter')) {
         e.preventDefault();
-        if (!loading && items.length > 0) {
-          posFormRef.current?.requestSubmit();
-        }
+        triggerSubmitBill();
         return;
       }
 
@@ -373,12 +370,31 @@ export default function OfflineBillForm({ onSuccess, catalogRefreshKey = 0 }: Pr
       }
     };
 
-    window.addEventListener('keydown', handleGlobalKeyDown);
-    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+    window.addEventListener('keydown', handleGlobalKeyDown, true);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown, true);
   }, [catalogue, showAiModal, createdBill, loading, items.length]);
+
+  const focusScanInput = () => {
+    barcodeInputRef.current?.focus();
+    barcodeInputRef.current?.select();
+  };
+
+  const triggerSubmitBill = () => {
+    if (loading || createdBill) return;
+    if (items.length === 0 || items.every(item => !item.medicineName.trim())) {
+      setError('Billing cart is empty. Please add or scan at least one medicine before generating bill.');
+      return;
+    }
+    posFormRef.current?.requestSubmit();
+  };
 
   const handleAddItem = () => {
     setItems(prev => [...prev, { medicineName: '', quantity: 1, unitPrice: 0, hsnCode: '', gstRate: DEFAULT_GST_RATE }]);
+    setTimeout(() => {
+      const inputs = document.querySelectorAll<HTMLInputElement>('input[placeholder="Medicine / Product Name"]');
+      const last = inputs[inputs.length - 1];
+      if (last) last.focus();
+    }, 40);
   };
 
   const handleRemoveItem = (index: number) => {
@@ -676,12 +692,38 @@ export default function OfflineBillForm({ onSuccess, catalogRefreshKey = 0 }: Pr
         </div>
 
         <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="hidden md:inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-100 border border-slate-200 text-slate-600 text-[11px] font-bold">
-            <span><kbd className="px-1 py-0.5 bg-white border border-slate-300 rounded text-[10px]">F2</kbd> Scan</span>
-            <span>•</span>
-            <span><kbd className="px-1 py-0.5 bg-white border border-slate-300 rounded text-[10px]">F4</kbd> +Row</span>
-            <span>•</span>
-            <span><kbd className="px-1 py-0.5 bg-white border border-slate-300 rounded text-[10px]">F9</kbd> / <kbd className="px-1 py-0.5 bg-white border border-slate-300 rounded text-[10px]">Ctrl+Enter</kbd> Bill</span>
+          <div className="hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-full bg-slate-100 border border-slate-200 text-slate-600 text-[11px] font-bold">
+            <button
+              type="button"
+              onClick={focusScanInput}
+              title="Focus Scan SKU / Medicine Search (F2)"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full hover:bg-white hover:text-emerald-700 transition-colors cursor-pointer"
+            >
+              <kbd className="px-1 py-0.5 bg-white border border-slate-300 rounded text-[10px]">F2</kbd>
+              <span>Scan</span>
+            </button>
+            <span className="text-slate-300">•</span>
+            <button
+              type="button"
+              onClick={handleAddItem}
+              title="Add new medicine row (F4)"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full hover:bg-white hover:text-emerald-700 transition-colors cursor-pointer"
+            >
+              <kbd className="px-1 py-0.5 bg-white border border-slate-300 rounded text-[10px]">F4</kbd>
+              <span>+Row</span>
+            </button>
+            <span className="text-slate-300">•</span>
+            <button
+              type="button"
+              onClick={triggerSubmitBill}
+              title="Complete & Save Bill (F9 or Ctrl+Enter)"
+              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full hover:bg-white hover:text-emerald-700 transition-colors cursor-pointer"
+            >
+              <kbd className="px-1 py-0.5 bg-white border border-slate-300 rounded text-[10px]">F9</kbd>
+              <span>/</span>
+              <kbd className="px-1 py-0.5 bg-white border border-slate-300 rounded text-[10px]">Ctrl+Enter</kbd>
+              <span>Bill</span>
+            </button>
           </div>
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold">
             <span className="relative flex h-2 w-2">
