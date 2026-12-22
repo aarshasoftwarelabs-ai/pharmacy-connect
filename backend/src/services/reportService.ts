@@ -372,11 +372,12 @@ export class ReportService {
         FROM purchase_items pi
         JOIN purchase_invoices p ON pi.purchase_invoice_id = p.id
         JOIN suppliers s ON p.supplier_id = s.id
-        LEFT JOIN medicines med ON pi.medicine_id = med.id
+        LEFT JOIN medicine_batches pmb ON pi.batch_id = pmb.id
+        LEFT JOIN medicines med ON med.id = COALESCE(pi.medicine_id, pmb.medicine_id)
         LEFT JOIN distributors d ON d.pharmacy_id = $1 AND LOWER(TRIM(d.name)) = LOWER(TRIM(s.supplier_name))
         WHERE p.pharmacy_id = $1
           AND (
-            (m.id IS NOT NULL AND pi.medicine_id = m.id)
+            (m.id IS NOT NULL AND COALESCE(pi.medicine_id, pmb.medicine_id) = m.id)
             OR LOWER(TRIM(COALESCE(med.name, ''))) = LOWER(TRIM(SPLIT_PART(sales."medicineName", ' (Loose', 1)))
           )
         ORDER BY p.invoice_date DESC NULLS LAST, pi.id DESC
