@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Medicine } from '../../types/medicine';
 import { Distributor } from '../../services/distributorService';
+import { openExternalLink } from '../../utils/whatsappUtils';
 
 interface ShortageBookModuleProps {
   medicines: Medicine[];
@@ -54,6 +55,17 @@ export default function ShortageBookModule({
       if (filterType === 'OUT_OF_STOCK' && stock > 0) return false;
       if (filterType === 'CRITICAL' && stock > 5) return false;
 
+      if (selectedDistributor !== 'ALL') {
+        const selectedDistObj = distributors.find(d => String(d.id) === selectedDistributor);
+        const matchesId = m.preferredDistributorId && String(m.preferredDistributorId) === selectedDistributor;
+        const matchesName = Boolean(
+          selectedDistObj &&
+          m.distributorName &&
+          m.distributorName.trim().toLowerCase() === selectedDistObj.name.trim().toLowerCase()
+        );
+        if (!matchesId && !matchesName) return false;
+      }
+
       if (searchTerm.trim()) {
         const q = searchTerm.toLowerCase();
         const matchesName = m.name.toLowerCase().includes(q);
@@ -64,7 +76,7 @@ export default function ShortageBookModule({
 
       return true;
     });
-  }, [allShortageItems, filterType, searchTerm]);
+  }, [allShortageItems, filterType, searchTerm, selectedDistributor, distributors]);
 
   // Default suggested order qty
   const getOrderQty = (m: Medicine): number => {
@@ -151,13 +163,13 @@ export default function ShortageBookModule({
 
     if (phone) {
       const fullPhone = phone.length === 10 ? `91${phone}` : phone;
-      window.open(`https://wa.me/${fullPhone}?text=${encodeURIComponent(msg)}`, '_blank');
+      openExternalLink(`https://api.whatsapp.com/send?phone=${fullPhone}&text=${encodeURIComponent(msg)}`);
     } else {
       // Copy to clipboard
       navigator.clipboard.writeText(msg);
       setCopiedToast(true);
       setTimeout(() => setCopiedToast(false), 3500);
-      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
+      openExternalLink(`https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`);
     }
   };
 

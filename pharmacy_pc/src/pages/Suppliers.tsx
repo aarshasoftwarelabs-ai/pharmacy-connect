@@ -10,113 +10,6 @@ import {
   Landmark, RefreshCw, Layers
 } from 'lucide-react';
 
-const REAL_STOCKIST_SAMPLES: Partial<Supplier>[] = [
-  {
-    supplier_name: 'Shree Ganesh Medicine Distributors',
-    contact_person: 'Hasmukhbhai Shah (Managing Partner)',
-    mobile: '9825123456',
-    alternate_phone: '0261-2451234',
-    email: 'orders@shreeganeshpharma.in',
-    address: 'Shop No. 12-14, 1st Floor, Medicine Market, Ring Road',
-    city: 'Surat',
-    state: 'Gujarat',
-    pincode: '395002',
-    gstin: '24AAGCS1234F1Z8',
-    drug_license_number: '20B-GJ-SUR-142512, 21B-GJ-SUR-142513',
-    fssai_number: '10721031000145',
-    pan_number: 'AAGCS1234F',
-    credit_period_days: 21,
-    opening_balance: 45200,
-    current_balance: 45200,
-    bank_name: 'HDFC Bank',
-    account_number: '50200012345678',
-    ifsc_code: 'HDFC0000084',
-    branch_name: 'Ring Road Branch, Surat',
-    upi_id: 'shreeganesh@hdfcbank',
-    deals_in_brands: 'Sun Pharma, Cipla, Torrent Pharma, Mankind, Zydus',
-    notes: 'Primary stockist for cardiac, diabetic & antibiotic ranges. Orders dispatched within 4 hours. Daily 2 PM cutoff.',
-    status: 'ACTIVE'
-  },
-  {
-    supplier_name: 'Aarav Healthcare & Surgical Agencies',
-    contact_person: 'Pratik V. Mehta (Sales Executive)',
-    mobile: '9879944556',
-    alternate_phone: '079-26581122',
-    email: 'supply@aaravhealth.com',
-    address: 'Plot No. 45, GIDC Industrial Estate, Naroda',
-    city: 'Ahmedabad',
-    state: 'Gujarat',
-    pincode: '382330',
-    gstin: '24AAFFA5678M1ZK',
-    drug_license_number: '20B-GJ-AHM-218901, 21B-GJ-AHM-218902',
-    fssai_number: '10719022000891',
-    pan_number: 'AAFFA5678M',
-    credit_period_days: 30,
-    opening_balance: 18750,
-    current_balance: 18750,
-    bank_name: 'ICICI Bank',
-    account_number: '004705001234',
-    ifsc_code: 'ICIC0000047',
-    branch_name: 'Naroda GIDC Branch',
-    upi_id: 'aaravhealth@icici',
-    deals_in_brands: 'Abbott, Dr. Reddy\'s, Glenmark, Alkem, Intas',
-    notes: 'Authorized stockist for pediatrics, nutraceuticals and cold chain products. Vaccine chiller facility available.',
-    status: 'ACTIVE'
-  },
-  {
-    supplier_name: 'Navkar Pharma Wholesale Depot',
-    contact_person: 'Ramesh Jain (Accounts Head)',
-    mobile: '9426811223',
-    alternate_phone: '0265-2334455',
-    email: 'navkarpharma.brd@gmail.com',
-    address: '102, Royal Pharma Complex, Dandia Bazar',
-    city: 'Vadodara',
-    state: 'Gujarat',
-    pincode: '390001',
-    gstin: '24AACFN9012P1ZN',
-    drug_license_number: '20B-GJ-BAR-349811, 21B-GJ-BAR-349812',
-    fssai_number: '10720015000412',
-    pan_number: 'AACFN9012P',
-    credit_period_days: 15,
-    opening_balance: 29400,
-    current_balance: 29400,
-    bank_name: 'State Bank of India',
-    account_number: '31098456123',
-    ifsc_code: 'SBIN0000492',
-    branch_name: 'Dandia Bazar Main Branch',
-    upi_id: '9426811223@sbi',
-    deals_in_brands: 'Lupin, Cadila, Macleods, Aristo, FDC',
-    notes: '2% cash discount if cleared within 7 days. Monthly statement shared on 1st of every month.',
-    status: 'ACTIVE'
-  },
-  {
-    supplier_name: 'Apex Lifesciences & Vaccines Depot',
-    contact_person: 'Dipak K. Trivedi (Cold Chain Incharge)',
-    mobile: '9712398765',
-    alternate_phone: '0281-2244556',
-    email: 'orders@apexlifesciences.in',
-    address: 'B-4, Pharma Zone, Near Star Hospital, Jamnagar Road',
-    city: 'Rajkot',
-    state: 'Gujarat',
-    pincode: '360006',
-    gstin: '24AAKCA4321R1ZX',
-    drug_license_number: '20B-GJ-RAJ-556123, 21B-GJ-RAJ-556124',
-    fssai_number: '10722045000329',
-    pan_number: 'AAKCA4321R',
-    credit_period_days: 15,
-    opening_balance: 12600,
-    current_balance: 12600,
-    bank_name: 'Kotak Mahindra Bank',
-    account_number: '7711223344',
-    ifsc_code: 'KKBK0000812',
-    branch_name: 'Jamnagar Road Branch',
-    upi_id: 'apexlifesciences@kotak',
-    deals_in_brands: 'Serum Institute, Bharat Biotech, Sanofi, GSK, Novo Nordisk',
-    notes: 'Specialized in cold-chain logistics: insulins, vaccines, and biologics with temperature loggers.',
-    status: 'ACTIVE'
-  }
-];
-
 const INITIAL_FORM_STATE: Partial<Supplier> = {
   supplier_name: '',
   contact_person: '',
@@ -150,7 +43,6 @@ export default function Suppliers() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
-  const [isSeeding, setIsSeeding] = useState(false);
   
   // Modals & Drawers
   const [showModal, setShowModal] = useState(false);
@@ -234,15 +126,6 @@ export default function Suppliers() {
     setShowModal(true);
   };
 
-  const handleLoadSample = (sampleIndex = 0) => {
-    const sample = REAL_STOCKIST_SAMPLES[sampleIndex % REAL_STOCKIST_SAMPLES.length];
-    setFormData({
-      ...formData,
-      ...sample,
-      supplier_name: sample.supplier_name + (editingId ? '' : ` (${Math.floor(100 + Math.random() * 900)})`)
-    });
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
@@ -289,28 +172,6 @@ export default function Suppliers() {
       }
     } catch (err: any) {
       setError(err.message || 'Action failed');
-    }
-  };
-
-  // Quick Seed All Stockist Samples directly without browser confirm prompt
-  const handleSeedAllSamples = async () => {
-    try {
-      setIsSeeding(true);
-      setError('');
-      for (const sample of REAL_STOCKIST_SAMPLES) {
-        try {
-          await SupplierService.createSupplier(sample);
-        } catch {
-          // ignore duplicate if already added
-        }
-      }
-      await fetchSuppliers();
-      setSuccessMsg('✅ 4 Gujarat wholesale medicine stockists loaded successfully!');
-      setTimeout(() => setSuccessMsg(''), 4000);
-    } catch (err: any) {
-      setError(err.message || 'Failed to load stockists');
-    } finally {
-      setIsSeeding(false);
     }
   };
 
@@ -381,25 +242,6 @@ export default function Suppliers() {
         </div>
 
         <div className="relative z-10 flex flex-wrap items-center gap-3">
-          <button
-            onClick={handleSeedAllSamples}
-            disabled={isSeeding}
-            title="Load live Gujarat stockists sample data"
-            className="flex items-center px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs sm:text-sm font-semibold backdrop-blur-md border border-white/10 transition-all hover:scale-[1.02] disabled:opacity-60"
-          >
-            {isSeeding ? (
-              <>
-                <RefreshCw className="w-4 h-4 mr-2 animate-spin text-amber-300" />
-                Loading Stockists...
-              </>
-            ) : (
-              <>
-                <Sparkles className="w-4 h-4 mr-2 text-amber-300" />
-                Load Sample Stockists
-              </>
-            )}
-          </button>
-          
           <button
             onClick={() =>
               outletCtx?.isLicenseExpired
@@ -558,24 +400,18 @@ export default function Suppliers() {
             </div>
             <div>
               <p className="text-base font-bold text-slate-700">No matching suppliers found</p>
-              <p className="text-sm text-slate-500 mt-1">Try adjusting your search query or load sample data.</p>
+              <p className="text-sm text-slate-500 mt-1">Add your pharmaceutical suppliers / wholesale agencies to track purchases &amp; GST credit.</p>
             </div>
             <button
-              onClick={handleSeedAllSamples}
-              disabled={isSeeding}
-              className="inline-flex items-center px-5 py-2.5 bg-pharmacy-600 hover:bg-pharmacy-700 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-pharmacy-600/20 hover:scale-[1.02] disabled:opacity-60"
+              onClick={() =>
+                outletCtx?.isLicenseExpired
+                  ? outletCtx.requestUpgrade('Add / Edit Supplier')
+                  : handleOpenAdd()
+              }
+              className="inline-flex items-center px-5 py-2.5 bg-pharmacy-600 hover:bg-pharmacy-700 text-white rounded-xl text-xs font-bold transition-all shadow-md"
             >
-              {isSeeding ? (
-                <>
-                  <RefreshCw className="w-4 h-4 mr-2 animate-spin" />
-                  Loading Gujarat Stockists...
-                </>
-              ) : (
-                <>
-                  <Sparkles className="w-4 h-4 mr-2 text-amber-300" />
-                  Load Real Gujarat Stockists
-                </>
-              )}
+              <Plus className="w-4 h-4 mr-1.5" />
+              Add First Supplier
             </button>
           </div>
         ) : (
@@ -802,17 +638,6 @@ export default function Suppliers() {
               </div>
 
               <div className="flex items-center gap-2">
-                {!editingId && (
-                  <button
-                    type="button"
-                    onClick={() => handleLoadSample(Math.floor(Math.random() * REAL_STOCKIST_SAMPLES.length))}
-                    className="flex items-center px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white rounded-lg text-xs font-semibold border border-white/10 transition-colors"
-                    title="Load sample distributor data"
-                  >
-                    <Sparkles className="w-3.5 h-3.5 mr-1.5 text-amber-300" />
-                    Fill Sample Data
-                  </button>
-                )}
                 <button
                   onClick={() => setShowModal(false)}
                   className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 transition-colors"

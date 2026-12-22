@@ -6,6 +6,7 @@ export default function DistributorSettings() {
   const [distributors, setDistributors] = useState<Distributor[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingDistributor, setEditingDistributor] = useState<Distributor | null>(null);
@@ -66,22 +67,25 @@ export default function DistributorSettings() {
       }
       setIsModalOpen(false);
     } catch (err: any) {
-      alert(err.message || 'Failed to save distributor');
+      setError(err.message || 'Failed to save distributor');
     } finally {
       setLoading(false);
     }
   };
 
   const handleDelete = async (id: number) => {
-    if (window.confirm('Are you sure you want to remove this distributor?')) {
-      try {
-        setLoading(true);
-        await deleteDistributor(id);
-        await loadData();
-      } catch (err: any) {
-        alert(err.message || 'Failed to delete distributor');
-        setLoading(false);
-      }
+    if (confirmDeleteId !== id) {
+      setConfirmDeleteId(id);
+      return;
+    }
+    try {
+      setConfirmDeleteId(null);
+      setLoading(true);
+      await deleteDistributor(id);
+      await loadData();
+    } catch (err: any) {
+      setError(err.message || 'Failed to delete distributor');
+      setLoading(false);
     }
   };
 
@@ -93,7 +97,7 @@ export default function DistributorSettings() {
             <Truck className="w-4 h-4 mr-2 text-pharmacy-600" />
             Medicine Distributors & Agencies
           </h3>
-          <p className="text-xs text-slate-500 mt-1">Manage supplier agencies for medicine stock purchases & auto-orders</p>
+          <p className="text-xs text-slate-500 mt-1">Auto-synced with Suppliers Master — add/edit agencies here or in Suppliers</p>
         </div>
         <button 
           onClick={openAddModal}
@@ -137,7 +141,14 @@ export default function DistributorSettings() {
                   <h4 className="font-bold text-slate-800">{d.name}</h4>
                   <div className="flex gap-2">
                     <button onClick={() => openEditModal(d)} className="text-slate-400 hover:text-pharmacy-600 transition-colors p-1"><Edit2 className="w-4 h-4" /></button>
-                    <button onClick={() => handleDelete(d.id)} className="text-slate-400 hover:text-red-600 transition-colors p-1"><Trash2 className="w-4 h-4" /></button>
+                    <button
+                      onClick={() => handleDelete(d.id)}
+                      onBlur={() => setTimeout(() => setConfirmDeleteId(cur => (cur === d.id ? null : cur)), 200)}
+                      className={`transition-colors p-1 rounded ${confirmDeleteId === d.id ? 'bg-red-600 text-white text-[10px] font-bold px-2' : 'text-slate-400 hover:text-red-600'}`}
+                      title="Delete distributor"
+                    >
+                      {confirmDeleteId === d.id ? 'Confirm?' : <Trash2 className="w-4 h-4" />}
+                    </button>
                   </div>
                 </div>
                 

@@ -107,6 +107,23 @@ export class PurchaseController {
         return res.status(400).json({ success: false, message: 'Invalid or inactive supplier' });
       }
 
+      // Duplicate Invoice Check for same supplier (prevents accidental double stock/payable)
+      const trimmedInvNo = invoice_number ? String(invoice_number).trim() : '';
+      if (trimmedInvNo) {
+        const dupCheck = await client.query(
+          `SELECT id FROM purchase_invoices
+           WHERE pharmacy_id = $1 AND supplier_id = $2 AND LOWER(TRIM(invoice_number)) = LOWER(TRIM($3))
+           LIMIT 1`,
+          [pharmacyId, supplier_id, trimmedInvNo]
+        );
+        if (dupCheck.rows.length > 0) {
+          return res.status(409).json({
+            success: false,
+            message: `Invoice #${trimmedInvNo} from this supplier is already recorded. Avoid duplicate stock entry.`,
+          });
+        }
+      }
+
       // Compute calculated due_date if missing
       const creditDays = suppResult.rows[0].credit_period_days || 21;
       let finalDueDate = due_date;
@@ -449,7 +466,7 @@ export class PurchaseController {
         ]
       );
 
-      // Link purchased medicines permanently to this supplier (and matching distributor)
+      // Link purchased medicines permanently to this supplier (and matching distributor) and clear pending restock order
       const purchasedMedIds = resolvedItems.map(r => r.medicineId).filter(id => Number.isInteger(id) && id > 0);
       if (purchasedMedIds.length > 0) {
         await client.query(
@@ -461,6 +478,9 @@ export class PurchaseController {
                   WHERE d.pharmacy_id = $2 AND s.id = $1 LIMIT 1),
                  m.preferred_distributor_id
                ),
+               pending_order_qty = NULL,
+               pending_order_distributor_id = NULL,
+               pending_order_date = NULL,
                updated_at = NOW()
            WHERE m.pharmacy_id = $2 AND m.id = ANY($3::int[])`,
           [supplier_id, pharmacyId, purchasedMedIds]

@@ -29,6 +29,10 @@ export interface Medicine {
   preferredDistributorId?: number | null;
   preferredSupplierId?: number | null;
   distributorName?: string | null;
+  pendingOrderQty?: number | null;
+  pendingOrderDistributorId?: number | null;
+  pendingOrderDistributorName?: string | null;
+  pendingOrderDate?: string | null;
   createdAt: string;
   updatedAt: string;
   batches?: Array<{

@@ -216,6 +216,40 @@ export const assignMedicineDistributor = async (payload: {
   return result.data;
 };
 
+export const placeMedicineOrder = async (
+  medicineId: string | number,
+  payload: { quantity: number; distributorId?: number | null }
+): Promise<Medicine> => {
+  const response = await apiFetch(`${API_BASE_URL}/medicines/${medicineId}/order`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.message || errorData.error || 'Failed to place restock order');
+  }
+  const result = await response.json();
+  return result.data;
+};
+
+export const receiveMedicineOrder = async (
+  medicineId: string | number,
+  payload: { quantity: number; batchNumber?: string | null; expiryDate?: string | null }
+): Promise<Medicine> => {
+  const response = await apiFetch(`${API_BASE_URL}/medicines/${medicineId}/receive`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.message || errorData.error || 'Failed to receive delivered stock');
+  }
+  const result = await response.json();
+  return result.data;
+};
+
 export interface ScannedMedicineBoxData {
   medicine_name?: string | null;
   generic_name?: string | null;

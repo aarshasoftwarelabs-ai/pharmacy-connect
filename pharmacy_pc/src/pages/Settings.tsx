@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import * as XLSX from 'xlsx';
 import { PharmacyService, SubscriptionSummary } from '../services/pharmacyService';
 import { BillingService } from '../services/billingService';
@@ -189,6 +190,24 @@ const DEFAULT_SETTINGS: SettingsState = {
 };
 
 export default function Settings() {
+  const { isOwner } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  type SettingsTabId = 'license' | 'printer' | 'backup' | 'agencies';
+  const paramTab = searchParams.get('tab');
+  const [activeSettingsTab, setActiveSettingsTab] = useState<SettingsTabId>(
+    paramTab === 'printer' || paramTab === 'backup' || paramTab === 'agencies' ? paramTab : 'license'
+  );
+  useEffect(() => {
+    const t = searchParams.get('tab');
+    if (t === 'license' || t === 'printer' || t === 'backup' || t === 'agencies') {
+      setActiveSettingsTab(t);
+    }
+  }, [searchParams]);
+  const handleSelectTab = (tab: SettingsTabId) => {
+    setActiveSettingsTab(tab);
+    setSearchParams({ tab }, { replace: true });
+  };
+
   const [settings, setSettings] = useState<SettingsState>(() => {
     let init = { ...DEFAULT_SETTINGS };
     try {
@@ -602,6 +621,36 @@ export default function Settings() {
             </div>
           </div>
 
+          {/* Clean Settings Section Tabs */}
+          <div className="flex flex-wrap items-center gap-2 bg-white p-2 rounded-2xl border border-slate-200 shadow-sm">
+            {([
+              { id: 'license', label: 'Plan & License', icon: Crown },
+              { id: 'printer', label: 'Printer & WhatsApp', icon: Printer },
+              { id: 'backup', label: 'Alerts & Backup', icon: Database },
+              ...(isOwner() ? [{ id: 'agencies' as const, label: 'Staff & Agencies', icon: ShieldCheck }] : []),
+            ] as const).map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeSettingsTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => handleSelectTab(tab.id)}
+                  className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                    isActive
+                      ? 'bg-emerald-600 text-white shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  <span>{tab.label}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {activeSettingsTab === 'license' && (
+            <div className="space-y-6">
           {/* 1. Our Transparency Promise (Trust & Value) */}
           <div className="relative overflow-hidden bg-gradient-to-br from-emerald-50/70 via-white to-blue-50/60 rounded-[2.5rem] shadow-xl shadow-slate-200/50 border border-emerald-100/90 p-6 md:p-8 backdrop-blur-sm">
             <div className="text-center mb-8 relative z-10">
@@ -1021,9 +1070,11 @@ export default function Settings() {
               </div>
             </div>
           </div>
+            </div>
+          )}
 
 
-          {/* Unified Receipt & Bill Dispatch Suite */}
+          {activeSettingsTab === 'printer' && (
           <div className="relative overflow-hidden bg-gradient-to-b from-white via-white to-slate-50/60 rounded-[2.5rem] shadow-xl shadow-slate-200/50 border border-slate-200/80 mb-8 backdrop-blur-xl transition-all">
             {/* Ambient Decorative Background Glows */}
             <div className="absolute -top-32 -right-32 w-96 h-96 bg-gradient-to-br from-emerald-400/10 via-teal-300/5 to-transparent rounded-full blur-3xl pointer-events-none" />
@@ -1431,7 +1482,10 @@ export default function Settings() {
               </div>
             </div>
           </div>
+          )}
 
+          {activeSettingsTab === 'backup' && (
+          <div className="space-y-6">
           {/* Notifications & Audio Alerts */}
           <div className="bg-white rounded-[2rem] shadow-sm border border-slate-200 overflow-hidden">
             <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/50 flex justify-between items-center">
@@ -1439,7 +1493,7 @@ export default function Settings() {
                 <Bell className="w-4 h-4 mr-2 text-pharmacy-600" />
                 Notifications & Audio Ring Alerts
               </h3>
-              {(settings.soundEnabled || settings.pushNotifications || settings.smsAlerts) ? (
+              {(settings.soundEnabled || settings.pushNotifications) ? (
                 <span className="inline-flex items-center text-xs font-semibold text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200">
                   <span className="w-2 h-2 rounded-full bg-emerald-500 mr-1.5 animate-pulse"></span>
                   Active in Production
@@ -1466,31 +1520,15 @@ export default function Settings() {
               <SettingRow 
                 icon={Bell}
                 title="Push Notifications"
-                description="Receive alerts in your browser/OS"
+                description="Receive real-time desktop alerts for new orders & bills"
                 value={settings.pushNotifications}
                 onChange={() => toggleSetting('pushNotifications')}
-              />
-              <SettingRow 
-                icon={Smartphone}
-                title="SMS Alerts"
-                description="Get important updates via text message"
-                value={settings.smsAlerts}
-                onChange={() => toggleSetting('smsAlerts')}
-              />
-              <SettingRow 
-                icon={Shield}
-                title="Email Notifications"
-                description="Receive daily summaries and reports"
-                value={settings.emailAlerts}
-                onChange={() => toggleSetting('emailAlerts')}
               />
             </div>
           </div>
 
-          {/* Store Data Backup & Staff / Distributor Settings (Owner Only) */}
-          {useAuth().isOwner() && (
-            <div className="space-y-6">
-              <div className="bg-white rounded-[2rem] shadow-sm border border-slate-200 overflow-hidden">
+          {isOwner() && (
+            <div className="bg-white rounded-[2rem] shadow-sm border border-slate-200 overflow-hidden">
                 <div className="px-6 py-4 border-b border-slate-100 bg-slate-50/50 flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <h3 className="text-sm font-bold text-slate-800 flex items-center">
@@ -1535,8 +1573,14 @@ export default function Settings() {
                     {backupNotice.text}
                   </div>
                 )}
-              </div>
+            </div>
+          )}
+          </div>
+          )}
 
+          {/* Staff & Distributor Settings (Owner Only) */}
+          {activeSettingsTab === 'agencies' && isOwner() && (
+            <div className="space-y-6">
               <StaffManagement />
               <DistributorSettings />
             </div>

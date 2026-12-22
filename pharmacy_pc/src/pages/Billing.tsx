@@ -20,6 +20,8 @@ export default function Billing() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [confirmPaidBillId, setConfirmPaidBillId] = useState<string | number | null>(null);
   const [newBillAlert, setNewBillAlert] = useState<string | null>(null);
 
   const [pharmacyName, setPharmacyName] = useState('DavaSetu Pharmacy');
@@ -132,7 +134,7 @@ export default function Billing() {
       printBill(bill, format, pharmacyName);
     } catch (e: any) {
       console.error(e);
-      alert('Printing error: ' + (e.message || 'Unable to print bill'));
+      setActionNotice({ type: 'error', text: 'Printing error: ' + (e.message || 'Unable to print bill') });
     }
   };
 
@@ -148,30 +150,35 @@ export default function Billing() {
   const handleDownloadPdf = async (bill: Bill) => {
     const res = await exportBillPdf(bill, pdfFormat, pharmacyName);
     if (!res.success && res.error) {
-      alert('PDF Export error: ' + res.error);
+      setActionNotice({ type: 'error', text: 'PDF Export error: ' + res.error });
     }
   };
 
   const handleDispatchGatewayMessage = async (bill: Bill, phone?: string) => {
     try {
       await BillingService.resendBillMessage(bill.id, phone);
-      alert('Digital invoice queued and dispatched via WhatsApp gateway!');
+      setActionNotice({ type: 'success', text: 'Digital invoice queued and dispatched via WhatsApp gateway!' });
       if (whatsAppModalBill) {
         setWhatsAppModalBill(null);
         setManualPhone('');
       }
     } catch (e: any) {
-      alert('Gateway dispatch note: ' + (e.message || 'Check connection'));
+      setActionNotice({ type: 'error', text: 'Gateway dispatch note: ' + (e.message || 'Check connection') });
     }
   };
 
   const handleMarkPaid = async (bill: Bill) => {
-    if (!window.confirm(`Mark bill ${bill.billNumber} (₹${Number(bill.total).toFixed(2)}) as PAID?`)) return;
+    if (confirmPaidBillId !== bill.id) {
+      setConfirmPaidBillId(bill.id);
+      return;
+    }
     try {
+      setConfirmPaidBillId(null);
       await BillingService.markBillPaid(bill.id);
+      setActionNotice({ type: 'success', text: `Marked bill ${bill.billNumber} (₹${Number(bill.total).toFixed(2)}) as PAID.` });
       await fetchBillingData(true);
     } catch (e: any) {
-      alert(e.message || 'Failed to mark bill as PAID');
+      setActionNotice({ type: 'error', text: e.message || 'Failed to mark bill as PAID' });
     }
   };
 
@@ -244,7 +251,7 @@ export default function Billing() {
     e.preventDefault();
     if (!whatsAppModalBill) return;
     if (!manualPhone || manualPhone.trim().length < 10) {
-      alert('Please enter a valid 10-digit mobile number');
+      setActionNotice({ type: 'error', text: 'Please enter a valid 10-digit mobile number.' });
       return;
     }
     const cleanPhone = manualPhone.trim().replace(/\D/g, '');
@@ -292,6 +299,19 @@ export default function Billing() {
           <AlertCircle className="w-5 h-5 mr-3" />
           <span className="font-medium text-sm">{error}</span>
         </motion.div>
+      )}
+
+      {actionNotice && (
+        <div className={`px-4 py-3 rounded-2xl border text-xs font-bold flex items-center justify-between gap-3 ${
+          actionNotice.type === 'success'
+            ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+            : 'bg-rose-50 border-rose-200 text-rose-800'
+        }`}>
+          <span>{actionNotice.text}</span>
+          <button type="button" onClick={() => setActionNotice(null)} className="opacity-70 hover:opacity-100">
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       )}
 
       {loading ? (
@@ -521,10 +541,15 @@ export default function Billing() {
                                 {bill.paymentStatus === 'UNPAID' && (
                                   <button
                                     onClick={() => handleMarkPaid(bill)}
-                                    className="px-2.5 py-1.5 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg border border-emerald-200 transition-colors"
+                                    onBlur={() => setTimeout(() => setConfirmPaidBillId(id => (id === bill.id ? null : id)), 200)}
+                                    className={`px-2.5 py-1.5 text-[11px] font-bold rounded-lg border transition-colors ${
+                                      confirmPaidBillId === bill.id
+                                        ? 'bg-emerald-600 text-white border-emerald-700'
+                                        : 'text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border-emerald-200'
+                                    }`}
                                     title="Settle Udhar / Mark Paid"
                                   >
-                                    Mark Paid
+                                    {confirmPaidBillId === bill.id ? 'Confirm Paid?' : 'Mark Paid'}
                                   </button>
                                 )}
                                 {bill.paymentStatus !== 'CANCELLED' && (

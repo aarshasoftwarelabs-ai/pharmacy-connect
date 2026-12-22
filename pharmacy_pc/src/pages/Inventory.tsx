@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo, useDeferredValue } from 'react';
-import { useOutletContext } from 'react-router-dom';
+import { useOutletContext, useNavigate } from 'react-router-dom';
 import { 
   Package, 
   AlertTriangle, 
@@ -16,14 +16,17 @@ import {
   Flame,
   FolderSync,
   BookOpen,
-  Tag
+  Tag,
+  CheckCircle2,
+  X
 } from 'lucide-react';
-import { fetchMedicines, createMedicine, updateMedicine, deleteMedicine, generateMissingBarcodes, lookupMedicineByBarcode } from '../services/medicineService';
+import { fetchMedicines, createMedicine, updateMedicine, deleteMedicine, generateMissingBarcodes, lookupMedicineByBarcode, placeMedicineOrder, receiveMedicineOrder } from '../services/medicineService';
 import { fetchDistributors, Distributor } from '../services/distributorService';
 import { PharmacyService, PharmacyProfile, DashboardOutletContext } from '../services/pharmacyService';
 import { Medicine } from '../types/medicine';
 import MedicineForm from '../components/medicines/MedicineForm';
 import { AudioAlert } from '../utils/audioAlertService';
+import { openExternalLink } from '../utils/whatsappUtils';
 import { getPharmacyId } from '../config/development';
 import ExpiryReturnModule from '../components/inventory/ExpiryReturnModule';
 import DistributorCsvImport from '../components/inventory/DistributorCsvImport';
@@ -31,10 +34,12 @@ import MedicineBatchesModal from '../components/inventory/MedicineBatchesModal';
 import DeadStockModule from '../components/inventory/DeadStockModule';
 import ShortageBookModule from '../components/inventory/ShortageBookModule';
 import PaginationBar from '../components/ui/PaginationBar';
+import CustomDatePicker from '../components/ui/CustomDatePicker';
 import { BatchService } from '../services/batchService';
 
 export default function Inventory() {
   const outletCtx = useOutletContext<DashboardOutletContext | undefined>();
+  const navigate = useNavigate();
   const [activeInventoryTab, setActiveInventoryTab] = useState<'STOCK' | 'EXPIRY_RETURNS' | 'SHORTAGE_BOOK' | 'CSV_IMPORT' | 'DEAD_STOCK'>('STOCK');
   const [searchTerm, setSearchTerm] = useState('');
   const deferredSearchTerm = useDeferredValue(searchTerm);
@@ -58,6 +63,14 @@ export default function Inventory() {
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'LOW_STOCK' | 'OUT_OF_STOCK'>('ALL');
   const [selectedDistributorId, setSelectedDistributorId] = useState<number | ''>('');
+  const [orderQtyInput, setOrderQtyInput] = useState<number>(10);
+  const [placingOrder, setPlacingOrder] = useState(false);
+  const [receiveModalMed, setReceiveModalMed] = useState<Medicine | null>(null);
+  const [receiveQtyInput, setReceiveQtyInput] = useState<number>(10);
+  const [receiveBatchInput, setReceiveBatchInput] = useState('');
+  const [receiveExpiryInput, setReceiveExpiryInput] = useState('');
+  const [receivingOrder, setReceivingOrder] = useState(false);
+  const [inventoryNotice, setInventoryNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [distributorDropdownOpen, setDistributorDropdownOpen] = useState(false);
 
   const [barcodeStatus, setBarcodeStatus] = useState<{ type: 'success' | 'error' | 'idle'; message: string } | null>(null);
@@ -205,9 +218,10 @@ export default function Inventory() {
       }
       setIsAddModalOpen(false);
       setSelectedMedicine(null);
+      setInventoryNotice({ type: 'success', text: `${savedMed.name} saved cleanly.` });
       fetchMedicines().then(setMedicines).catch(() => {});
     } catch (err: any) {
-      alert(err.message || 'Failed to save medicine');
+      setInventoryNotice({ type: 'error', text: err.message || 'Failed to save medicine' });
     }
   };
 
@@ -215,10 +229,10 @@ export default function Inventory() {
     try {
       setGeneratingBarcodes(true);
       const res = await generateMissingBarcodes();
-      alert(`Success: ${res.message}`);
+      setInventoryNotice({ type: 'success', text: res.message || 'Barcodes generated.' });
       await loadInitialData();
     } catch (err: any) {
-      alert(err.message || 'Failed to auto-generate barcodes');
+      setInventoryNotice({ type: 'error', text: err.message || 'Failed to auto-generate barcodes' });
     } finally {
       setGeneratingBarcodes(false);
     }
@@ -228,48 +242,104 @@ export default function Inventory() {
     try {
       setInitializingBatches(true);
       const res = await BatchService.initializeMissingBatches();
-      alert(`Success: ${res.message}`);
+      setInventoryNotice({ type: 'success', text: res.message || 'Batches initialized.' });
       await loadInitialData();
     } catch (err: any) {
-      alert(err.message || 'Failed to auto-create batches');
+      setInventoryNotice({ type: 'error', text: err.message || 'Failed to auto-create batches' });
     } finally {
       setInitializingBatches(false);
     }
   };
 
+  const openAutoOrderModal = (item: Medicine) => {
+    const suggested = Math.max(10, (item.minimumStock || 10) * 2 - (item.currentStock || 0));
+    setAutoOrderConfirmMed(item);
+    setOrderQtyInput(suggested);
+    setSelectedDistributorId(item.preferredDistributorId || '');
+    setDistributorDropdownOpen(false);
+  };
+
   const handleAutoOrder = async () => {
     if (!autoOrderConfirmMed) return;
-    const targetStock = autoOrderConfirmMed.minimumStock * 2;
-    const orderQuantity = targetStock - autoOrderConfirmMed.currentStock;
+    const orderQuantity = Math.max(1, Math.floor(Number(orderQtyInput || 0)));
+    const dist = selectedDistributorId !== '' ? distributors.find(d => d.id === Number(selectedDistributorId)) : undefined;
 
-    if (selectedDistributorId !== '') {
-      const dist = distributors.find(d => d.id === Number(selectedDistributorId));
-      
+    if (dist) {
       const pharmacyDetails = pharmacy ? `\n\nFrom:\n${pharmacy.name}\n${pharmacy.address}` : '';
-      
-      if (dist && dist.whatsappNumber) {
-        const message = `Hello ${dist.name},\n\nWe need to order ${orderQuantity} units of ${autoOrderConfirmMed.name} ${autoOrderConfirmMed.strength}. Please arrange this at your earliest convenience.${pharmacyDetails}`;
-        const encodedMessage = encodeURIComponent(message);
-        const whatsappUrl = `https://wa.me/${dist.whatsappNumber.replace(/[^0-9]/g, '')}?text=${encodedMessage}`;
-        window.open(whatsappUrl, '_blank');
-      } else if (dist && dist.email) {
+      if (dist.whatsappNumber) {
+        const cleanDigits = dist.whatsappNumber.replace(/\D/g, '');
+        const fullPhone = cleanDigits.length === 10 ? `91${cleanDigits}` : cleanDigits;
+        const message = `Hello ${dist.name},\n\nWe need to order ${orderQuantity} units of ${autoOrderConfirmMed.name} ${autoOrderConfirmMed.strength || ''}. Please arrange this at your earliest convenience.${pharmacyDetails}`;
+        openExternalLink(`https://api.whatsapp.com/send?phone=${fullPhone}&text=${encodeURIComponent(message)}`);
+      } else if (dist.email) {
         const subject = encodeURIComponent(`Order Request: ${autoOrderConfirmMed.name}`);
-        const body = encodeURIComponent(`Hello ${dist.name},\n\nWe need to order ${orderQuantity} units of ${autoOrderConfirmMed.name} ${autoOrderConfirmMed.strength}.\n\nPlease arrange this at your earliest convenience.${pharmacyDetails}\n\nThank you.`);
-        window.open(`mailto:${dist.email}?subject=${subject}&body=${body}`);
+        const body = encodeURIComponent(`Hello ${dist.name},\n\nWe need to order ${orderQuantity} units of ${autoOrderConfirmMed.name} ${autoOrderConfirmMed.strength || ''}.\n\nPlease arrange this at your earliest convenience.${pharmacyDetails}\n\nThank you.`);
+        openExternalLink(`mailto:${dist.email}?subject=${subject}&body=${body}`);
       } else {
-        alert('Selected distributor does not have a WhatsApp number or Email set.');
+        setInventoryNotice({ type: 'error', text: `${dist.name} does not have a WhatsApp number or Email set — order marked pending locally.` });
       }
     }
 
     try {
-      setLoading(true);
-      await updateMedicine(autoOrderConfirmMed.id, { currentStock: targetStock });
-      await loadInitialData();
+      setPlacingOrder(true);
+      await placeMedicineOrder(autoOrderConfirmMed.id, {
+        quantity: orderQuantity,
+        distributorId: dist ? dist.id : null,
+      });
+      setMedicines(prev =>
+        prev.map(m =>
+          m.id === autoOrderConfirmMed.id
+            ? {
+                ...m,
+                pendingOrderQty: orderQuantity,
+                pendingOrderDistributorId: dist ? dist.id : null,
+                pendingOrderDistributorName: dist ? dist.name : m.distributorName || null,
+                preferredDistributorId: m.preferredDistributorId || (dist ? dist.id : null),
+              }
+            : m
+        )
+      );
+      setInventoryNotice({
+        type: 'success',
+        text: `Order for ${orderQuantity} units of ${autoOrderConfirmMed.name} marked Pending Delivery (stock remains unchanged until received).`,
+      });
       setAutoOrderConfirmMed(null);
       setSelectedDistributorId('');
     } catch (err: any) {
-      alert(err.message || 'Failed to process auto-order');
-      setLoading(false);
+      setInventoryNotice({ type: 'error', text: err.message || 'Failed to record restock order' });
+    } finally {
+      setPlacingOrder(false);
+    }
+  };
+
+  const openReceiveModal = (item: Medicine) => {
+    setReceiveModalMed(item);
+    setReceiveQtyInput(item.pendingOrderQty && item.pendingOrderQty > 0 ? item.pendingOrderQty : 10);
+    setReceiveBatchInput('');
+    setReceiveExpiryInput('');
+  };
+
+  const handleConfirmReceiveOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!receiveModalMed) return;
+    const qty = Math.max(1, Math.floor(Number(receiveQtyInput || 0)));
+    try {
+      setReceivingOrder(true);
+      await receiveMedicineOrder(receiveModalMed.id, {
+        quantity: qty,
+        batchNumber: receiveBatchInput.trim() || null,
+        expiryDate: receiveExpiryInput || null,
+      });
+      setInventoryNotice({
+        type: 'success',
+        text: `Added +${qty} delivered units of ${receiveModalMed.name} to live counter stock.`,
+      });
+      setReceiveModalMed(null);
+      await loadInitialData();
+    } catch (err: any) {
+      setInventoryNotice({ type: 'error', text: err.message || 'Failed to receive delivered stock' });
+    } finally {
+      setReceivingOrder(false);
     }
   };
 
@@ -525,6 +595,25 @@ export default function Inventory() {
         <DeadStockModule pharmacy={pharmacy} onOpenReturnModule={() => setActiveInventoryTab('EXPIRY_RETURNS')} />
       ) : (
         <>
+          {inventoryNotice && (
+            <div className={`px-4 py-3 rounded-2xl border text-xs font-bold flex items-center justify-between gap-3 ${
+              inventoryNotice.type === 'success'
+                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                : 'bg-rose-50 border-rose-200 text-rose-800'
+            }`}>
+              <div className="flex items-center gap-2">
+                {inventoryNotice.type === 'success' ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
+                )}
+                <span>{inventoryNotice.text}</span>
+              </div>
+              <button type="button" onClick={() => setInventoryNotice(null)} className="opacity-70 hover:opacity-100">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
           {/* Smart Insight Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-6 rounded-[2rem] shadow-sm border border-slate-200 flex flex-col justify-between hover:shadow-md hover:border-blue-200 transition-all cursor-pointer group relative overflow-hidden">
@@ -744,16 +833,39 @@ export default function Inventory() {
                         </div>
                       </td>
                       <td className="px-6 py-4 text-right">
-                        <div className="flex items-center justify-end gap-3">
-                          {isLowStock && (
+                        <div className="flex items-center justify-end gap-2 flex-wrap">
+                          {item.pendingOrderQty && item.pendingOrderQty > 0 ? (
+                            <div className="inline-flex items-center gap-1.5">
+                              <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 text-[11px] font-bold whitespace-nowrap">
+                                Ordered ({item.pendingOrderQty}){item.pendingOrderDistributorName ? ` • ${item.pendingOrderDistributorName}` : ''}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => openReceiveModal(item)}
+                                className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold whitespace-nowrap inline-flex items-center gap-1 shadow-sm transition-colors"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Receive
+                              </button>
+                            </div>
+                          ) : item.expiryDate && new Date(item.expiryDate) < today && item.currentStock > 0 ? (
+                            <button
+                              type="button"
+                              onClick={() => setActiveInventoryTab('EXPIRY_RETURNS')}
+                              className="text-rose-700 hover:text-rose-800 bg-rose-50 hover:bg-rose-100 font-semibold text-xs transition-colors flex items-center gap-1 whitespace-nowrap px-3 py-1.5 rounded-lg border border-rose-200"
+                            >
+                              Return Expired
+                              <ArrowRight className="w-3.5 h-3.5" />
+                            </button>
+                          ) : isLowStock ? (
                             <button 
-                              onClick={() => setAutoOrderConfirmMed(item)}
+                              onClick={() => openAutoOrderModal(item)}
                               className="text-emerald-700 hover:text-emerald-800 bg-emerald-50 hover:bg-emerald-100 font-medium text-sm transition-colors flex items-center gap-1.5 group whitespace-nowrap px-3 py-1.5 rounded-lg border border-emerald-200 shadow-sm"
                             >
                               Auto-Order
                               <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition-transform" />
                             </button>
-                          )}
+                          ) : null}
                           <button 
                             onClick={() => setViewBatchesMed(item)}
                             className="text-pharmacy-600 hover:text-pharmacy-900 font-medium text-sm transition-colors bg-pharmacy-50 hover:bg-pharmacy-100 px-3 py-1.5 rounded-lg"
@@ -825,9 +937,15 @@ export default function Inventory() {
                   <span className="text-slate-500">Current Stock:</span>
                   <span className="font-semibold text-red-600">{autoOrderConfirmMed.currentStock} Units</span>
                 </div>
-                <div className="flex justify-between text-sm">
-                  <span className="text-slate-500">Target Reorder Level:</span>
-                  <span className="font-semibold text-emerald-600">{autoOrderConfirmMed.minimumStock * 2} Units</span>
+                <div className="flex justify-between items-center text-sm">
+                  <span className="text-slate-500">Order Quantity:</span>
+                  <input
+                    type="number"
+                    min="1"
+                    value={orderQtyInput}
+                    onChange={(e) => setOrderQtyInput(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                    className="w-24 px-2.5 py-1 border border-slate-300 rounded-lg text-right font-bold text-emerald-700 bg-white focus:outline-none focus:ring-2 focus:ring-pharmacy-500"
+                  />
                 </div>
               </div>
 
@@ -878,26 +996,107 @@ export default function Inventory() {
                 </div>
               )}
               
-              <p className="text-xs text-slate-400 italic text-center mb-6">
-                * This action will instantly update the stock levels for demonstration purposes. If a supplier is selected, it will open WhatsApp or Email.
+              <p className="text-xs text-slate-500 text-center mb-6">
+                This sends your restock order to the agency and marks the item as <b>Pending Delivery</b>. Counter stock increases only after delivery arrives.
               </p>
 
               <div className="flex gap-3">
                 <button 
                   onClick={() => setAutoOrderConfirmMed(null)}
+                  disabled={placingOrder}
                   className="flex-1 px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg font-medium hover:bg-slate-50 transition-colors"
                 >
                   Cancel
                 </button>
                 <button 
                   onClick={handleAutoOrder}
-                  className="flex-1 px-4 py-2 bg-pharmacy-600 text-white rounded-lg font-medium hover:bg-pharmacy-700 transition-colors shadow-sm"
+                  disabled={placingOrder}
+                  className="flex-1 px-4 py-2 bg-pharmacy-600 text-white rounded-lg font-medium hover:bg-pharmacy-700 transition-colors shadow-sm disabled:opacity-60"
                 >
-                  Confirm Order
+                  {placingOrder ? 'Sending...' : 'Confirm Order'}
                 </button>
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {receiveModalMed && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm" onClick={() => !receivingOrder && setReceiveModalMed(null)}>
+          <form onSubmit={handleConfirmReceiveOrder} className="bg-white rounded-3xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200" onClick={e => e.stopPropagation()}>
+            <div className="px-6 py-4 bg-gradient-to-r from-emerald-600 to-teal-600 text-white flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-extrabold">Receive Delivered Stock</h3>
+                <p className="text-xs text-emerald-100">{receiveModalMed.name}</p>
+              </div>
+              <button type="button" onClick={() => !receivingOrder && setReceiveModalMed(null)} className="text-white/80 hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Qty Delivered *</label>
+                  <input
+                    type="number"
+                    min="1"
+                    required
+                    value={receiveQtyInput}
+                    onChange={(e) => setReceiveQtyInput(Math.max(1, parseInt(e.target.value, 10) || 1))}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-600 mb-1">Batch No (Optional)</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. B-104"
+                    value={receiveBatchInput}
+                    onChange={(e) => setReceiveBatchInput(e.target.value)}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-slate-600 mb-1">Expiry Month / Year (Optional)</label>
+                <CustomDatePicker
+                  value={receiveExpiryInput}
+                  onChange={setReceiveExpiryInput}
+                  mode="expiry"
+                  placeholder="MM/YYYY"
+                />
+              </div>
+              <div className="flex items-center justify-between pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReceiveModalMed(null);
+                    navigate('/purchases');
+                  }}
+                  className="text-xs font-bold text-indigo-600 hover:text-indigo-800 underline"
+                >
+                  Received full GST Bill? Open Purchases
+                </button>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={receivingOrder}
+                    onClick={() => setReceiveModalMed(null)}
+                    className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={receivingOrder}
+                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-sm disabled:opacity-60"
+                  >
+                    {receivingOrder ? 'Adding...' : 'Add to Stock'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </form>
         </div>
       )}
 

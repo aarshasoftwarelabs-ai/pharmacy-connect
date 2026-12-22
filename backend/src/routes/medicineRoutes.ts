@@ -28,6 +28,8 @@ router.post('/', authenticate, requirePermission('MEDICINES_CREATE'), requireAct
 router.post('/bulk-import', authenticate, requirePermission('MEDICINES_CREATE'), requireActiveLicense, MedicineController.bulkImport);
 router.post('/generate-barcodes', authenticate, requirePermission('MEDICINES_EDIT'), requireActiveLicense, MedicineController.generateBarcodes);
 router.patch('/assign-distributor', authenticate, requirePermission('MEDICINES_EDIT'), requireActiveLicense, MedicineController.assignDistributor);
+router.patch('/:id/order', authenticate, requirePermission('MEDICINES_EDIT'), requireActiveLicense, MedicineController.placeOrder);
+router.patch('/:id/receive', authenticate, requirePermission('MEDICINES_EDIT'), requireActiveLicense, MedicineController.receiveOrder);
 router.put('/:id', authenticate, requirePermission('MEDICINES_EDIT'), requireActiveLicense, MedicineController.updateMedicine);
 router.delete('/:id', authenticate, requirePermission('MEDICINES_DELETE'), requireActiveLicense, MedicineController.deleteMedicine);
 

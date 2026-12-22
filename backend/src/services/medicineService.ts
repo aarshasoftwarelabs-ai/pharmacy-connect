@@ -201,10 +201,15 @@ export class MedicineService {
              m.preferred_distributor_id as "preferredDistributorId",
              m.preferred_supplier_id as "preferredSupplierId",
              COALESCE(pd.name, ps.supplier_name) as "distributorName",
+             m.pending_order_qty as "pendingOrderQty",
+             m.pending_order_distributor_id as "pendingOrderDistributorId",
+             m.pending_order_date as "pendingOrderDate",
+             pod.name as "pendingOrderDistributorName",
              COALESCE(mb_agg.batches, '[]'::json) as batches
       FROM medicines m
       LEFT JOIN distributors pd ON pd.id = m.preferred_distributor_id
       LEFT JOIN suppliers ps ON ps.id = m.preferred_supplier_id
+      LEFT JOIN distributors pod ON pod.id = m.pending_order_distributor_id
       LEFT JOIN (
         SELECT mb.medicine_id,
                json_agg(
@@ -1704,5 +1709,157 @@ Return ONLY a valid JSON object (no markdown) with accurate pharmacological meta
       distributorName: resolvedDistributorName,
       distributorPhone: resolvedDistributorPhone,
     };
+  }
+
+  /**
+   * Records a pending restock order WITHOUT inflating current_stock before delivery arrives.
+   */
+  static async placeMedicineOrder(
+    pharmacyId: number,
+    medicineId: number,
+    data: { quantity: number; distributorId?: number | null }
+  ) {
+    const qty = Math.floor(Number(data.quantity || 0));
+    const cleanDistId = data.distributorId && Number(data.distributorId) > 0 ? Number(data.distributorId) : null;
+
+    if (cleanDistId) {
+      const distRes = await pool.query(
+        `SELECT id FROM distributors WHERE id = $1 AND pharmacy_id = $2 LIMIT 1`,
+        [cleanDistId, pharmacyId]
+      );
+      if (distRes.rows.length === 0) {
+        const err: any = new Error('Distributor not found in this pharmacy store');
+        err.statusCode = 404;
+        throw err;
+      }
+    }
+
+    const res = qty > 0
+      ? await pool.query(
+          `UPDATE medicines
+           SET pending_order_qty = $1,
+               pending_order_distributor_id = $2,
+               pending_order_date = CURRENT_TIMESTAMP,
+               preferred_distributor_id = COALESCE(preferred_distributor_id, $2),
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = $3 AND pharmacy_id = $4
+           RETURNING id, name, current_stock as "currentStock", pending_order_qty as "pendingOrderQty",
+                     pending_order_distributor_id as "pendingOrderDistributorId", pending_order_date as "pendingOrderDate"`,
+          [qty, cleanDistId, medicineId, pharmacyId]
+        )
+      : await pool.query(
+          `UPDATE medicines
+           SET pending_order_qty = NULL,
+               pending_order_distributor_id = NULL,
+               pending_order_date = NULL,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = $1 AND pharmacy_id = $2
+           RETURNING id, name, current_stock as "currentStock", pending_order_qty as "pendingOrderQty",
+                     pending_order_distributor_id as "pendingOrderDistributorId", pending_order_date as "pendingOrderDate"`,
+          [medicineId, pharmacyId]
+        );
+
+    if (res.rows.length === 0) {
+      const err: any = new Error('Medicine not found');
+      err.statusCode = 404;
+      throw err;
+    }
+
+    return res.rows[0];
+  }
+
+  /**
+   * Marks physical delivery received: increments current_stock by actual delivered qty,
+   * clears pending order status, and creates/updates batch details if provided.
+   */
+  static async receiveMedicineOrder(
+    pharmacyId: number,
+    medicineId: number,
+    data: { quantity: number; batchNumber?: string | null; expiryDate?: string | null }
+  ) {
+    const qty = Math.floor(Number(data.quantity || 0));
+    if (!Number.isFinite(qty) || qty <= 0) {
+      const err: any = new Error('Delivered quantity must be greater than 0');
+      err.statusCode = 400;
+      throw err;
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      const medCheck = await client.query(
+        `SELECT id, name, current_stock, purchase_price, mrp, selling_price, expiry_date
+         FROM medicines WHERE id = $1 AND pharmacy_id = $2 FOR UPDATE`,
+        [medicineId, pharmacyId]
+      );
+      if (medCheck.rows.length === 0) {
+        const err: any = new Error('Medicine not found');
+        err.statusCode = 404;
+        throw err;
+      }
+
+      const medRow = medCheck.rows[0];
+      const prevStock = Number(medRow.current_stock || 0);
+      const nextStock = prevStock + qty;
+      const cleanBatch = data.batchNumber ? String(data.batchNumber).trim() : '';
+      const cleanExpiry = data.expiryDate ? String(data.expiryDate).trim() : '';
+
+      const updMed = await client.query(
+        `UPDATE medicines
+         SET current_stock = COALESCE(current_stock, 0) + $1,
+             expiry_date = COALESCE($2::date, expiry_date),
+             pending_order_qty = NULL,
+             pending_order_distributor_id = NULL,
+             pending_order_date = NULL,
+             updated_at = CURRENT_TIMESTAMP
+         WHERE id = $3 AND pharmacy_id = $4
+         RETURNING id, name, current_stock as "currentStock", expiry_date as "expiryDate"`,
+        [qty, cleanExpiry || null, medicineId, pharmacyId]
+      );
+
+      let batchId: number | null = null;
+      if (cleanBatch || cleanExpiry) {
+        const effBatch = cleanBatch || `RCV-${Date.now().toString().slice(-6)}`;
+        const effExpiry = cleanExpiry || (medRow.expiry_date ? new Date(medRow.expiry_date).toISOString().split('T')[0] : new Date(Date.now() + 365 * 86400000).toISOString().split('T')[0]);
+        const batchRes = await client.query(
+          `INSERT INTO medicine_batches (
+             medicine_id, pharmacy_id, batch_number, expiry_date,
+             quantity, available_quantity, purchase_price, mrp, selling_price
+           ) VALUES ($1, $2, $3, $4, $5, $5, $6, $7, $8)
+           ON CONFLICT (medicine_id, batch_number) DO UPDATE
+           SET quantity = medicine_batches.quantity + EXCLUDED.quantity,
+               available_quantity = medicine_batches.available_quantity + EXCLUDED.available_quantity,
+               expiry_date = COALESCE(EXCLUDED.expiry_date, medicine_batches.expiry_date)
+           RETURNING id`,
+          [
+            medicineId,
+            pharmacyId,
+            effBatch,
+            effExpiry,
+            qty,
+            Number(medRow.purchase_price || 0),
+            Number(medRow.mrp || medRow.selling_price || 0),
+            Number(medRow.selling_price || 0),
+          ]
+        );
+        batchId = batchRes.rows[0]?.id || null;
+      }
+
+      await client.query(
+        `INSERT INTO stock_movements (
+           pharmacy_id, medicine_id, batch_id, movement_type, reference_type, quantity, previous_stock, new_stock
+         ) VALUES ($1, $2, $3, 'PURCHASE', 'ORDER_RECEIVE', $4, $5, $6)`,
+        [pharmacyId, medicineId, batchId, qty, prevStock, nextStock]
+      ).catch(() => {});
+
+      await client.query('COMMIT');
+      return updMed.rows[0];
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
   }
 }

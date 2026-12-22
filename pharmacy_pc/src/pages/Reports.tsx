@@ -111,7 +111,7 @@ export default function Reports() {
 
   const tabs = [
     { id: 'sales', label: 'Sales', icon: BarChart3 },
-    { id: 'billing', label: 'Billing', icon: FileText },
+    { id: 'billing', label: 'Bills & Profit', icon: FileText },
     { id: 'medicine-sales', label: 'Medicine Sales', icon: ShoppingBag },
     { id: 'medicine-requests', label: 'Medicine Requests', icon: Stethoscope },
     { id: 'customers', label: 'Customers', icon: Users },

@@ -103,32 +103,33 @@ const toIstYmd = (d: Date = new Date()) =>
   const handleManualSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newPatient.trim()) {
-      alert('Please enter Patient Name');
+      setErrorMsg('Please enter Patient Name');
       return;
     }
     if (!newDoctor.trim()) {
-      alert('Please enter Registered Medical Practitioner (Doctor) Name');
+      setErrorMsg('Please enter Registered Medical Practitioner (Doctor) Name');
       return;
     }
     if (!newMedicine.trim()) {
-      alert('Please enter Schedule H1 Medicine Name');
+      setErrorMsg('Please enter Schedule H1 Medicine Name');
       return;
     }
     if (!newSupplyDate.trim()) {
-      alert('Please select Date of Supply');
+      setErrorMsg('Please select Date of Supply');
       return;
     }
     if (!newBatch.trim()) {
-      alert('Please enter Batch Number');
+      setErrorMsg('Please enter Batch Number');
       return;
     }
     if (newQty <= 0) {
-      alert('Quantity must be greater than 0');
+      setErrorMsg('Quantity must be greater than 0');
       return;
     }
 
     try {
       setSavingManual(true);
+      setErrorMsg('');
       await ScheduleH1Service.createManualEntry({
         patient_name: newPatient.trim(),
         patient_phone: newPhone.trim() || null,
@@ -159,7 +160,7 @@ const toIstYmd = (d: Date = new Date()) =>
       setNewQty(10);
       loadData();
     } catch (err: any) {
-      alert(err.message || 'Failed to record entry');
+      setErrorMsg(err.message || 'Failed to record entry');
     } finally {
       setSavingManual(false);
     }

@@ -89,7 +89,6 @@ export default function Purchases() {
   const [supplierFilter, setSupplierFilter] = useState('ALL');
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
-  const [isSeeding, setIsSeeding] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
   // View Invoice Modal
@@ -726,216 +725,6 @@ export default function Purchases() {
     }
   };
 
-  // 1-Click Load Sample Purchase Invoices
-  const handleSeedSamplePurchases = async () => {
-    try {
-      setIsSeeding(true);
-      setError('');
-
-      let currentSuppliers = suppliers;
-      if (currentSuppliers.length === 0) {
-        // Auto-create Gujarat pharma stockists if not already present
-        const sampleStockists = [
-          {
-            supplier_name: 'Shree Ganesh Medicine Distributors',
-            contact_person: 'Hasmukhbhai Shah (Managing Partner)',
-            mobile: '9825123456',
-            alternate_phone: '0261-2451234',
-            email: 'orders@shreeganeshpharma.in',
-            address: 'Shop No. 12-14, 1st Floor, Medicine Market, Ring Road',
-            city: 'Surat',
-            state: 'Gujarat',
-            pincode: '395002',
-            gstin: '24AAGCS1234F1Z8',
-            drug_license_number: '20B-GJ-SUR-142512, 21B-GJ-SUR-142513',
-            credit_period_days: 21,
-            opening_balance: 45200,
-            bank_name: 'HDFC Bank',
-            account_number: '50200012345678',
-            ifsc_code: 'HDFC0000084',
-            branch_name: 'Ring Road Branch, Surat',
-            deals_in_brands: 'Sun Pharma, Cipla, Torrent Pharma, Mankind, Zydus',
-            status: 'ACTIVE' as const
-          },
-          {
-            supplier_name: 'Aarav Healthcare & Surgical Agencies',
-            contact_person: 'Pratik V. Mehta (Sales Executive)',
-            mobile: '9879944556',
-            alternate_phone: '079-26581122',
-            email: 'supply@aaravhealth.com',
-            address: 'Plot No. 45, GIDC Industrial Estate, Naroda',
-            city: 'Ahmedabad',
-            state: 'Gujarat',
-            pincode: '382330',
-            gstin: '24AAFFA5678M1ZK',
-            drug_license_number: '20B-GJ-AHM-218901, 21B-GJ-AHM-218902',
-            credit_period_days: 30,
-            opening_balance: 18750,
-            bank_name: 'ICICI Bank',
-            account_number: '004705001234',
-            ifsc_code: 'ICIC0000047',
-            branch_name: 'Naroda GIDC Branch',
-            deals_in_brands: 'Abbott, Dr. Reddy\'s, Glenmark, Alkem, Intas',
-            status: 'ACTIVE' as const
-          }
-        ];
-
-        for (const s of sampleStockists) {
-          try {
-            await SupplierService.createSupplier(s);
-          } catch {
-            // ignore if exists
-          }
-        }
-        const fresh = await SupplierService.getSuppliers();
-        currentSuppliers = fresh.filter((s: any) => s.status === 'ACTIVE');
-        setSuppliers(currentSuppliers);
-      }
-
-      const sg = currentSuppliers.find(s => s.supplier_name.toLowerCase().includes('shree ganesh')) || currentSuppliers[0];
-      const ah = currentSuppliers.find(s => s.supplier_name.toLowerCase().includes('aarav')) || currentSuppliers[1] || currentSuppliers[0];
-
-      // Sample Invoice 1 from Shree Ganesh
-      await PurchaseService.createPurchase({
-        supplier_id: sg.id,
-        invoice_number: `SG-${Math.floor(1000 + Math.random() * 9000)}`,
-        invoice_date: new Date(Date.now() - 4 * 24 * 3600 * 1000).toISOString().split('T')[0],
-        due_date: new Date(Date.now() + 17 * 24 * 3600 * 1000).toISOString().split('T')[0],
-        subtotal: 5850.00,
-        discount: 117.00,
-        taxable_amount: 5733.00,
-        cgst_amount: 143.33,
-        sgst_amount: 143.33,
-        igst_amount: 0,
-        total_tax: 286.65,
-        round_off: 0.35,
-        grand_total: 6020.00,
-        paid_amount: 2000.00,
-        balance_amount: 4020.00,
-        payment_status: 'PARTIAL',
-        notes: 'Cardiac & antibiotic regular stockist delivery. Delivery verified.',
-        items: [
-          {
-            medicine_name: 'Dolo 650mg Tablets',
-            batch_number: `DL${Math.floor(100 + Math.random() * 900)}`,
-            expiry_date: '2027-08-31',
-            quantity: 50,
-            free_quantity: 5,
-            purchase_price: 24.50,
-            mrp: 34.00,
-            selling_price: 34.00,
-            discount: 2,
-            gst_rate: 5,
-            taxable_amount: 1200.50,
-            cgst_amount: 30.01,
-            sgst_amount: 30.01,
-            igst_amount: 0,
-            total_amount: 1260.53
-          },
-          {
-            medicine_name: 'Augmentin 625 Duo Tablet',
-            batch_number: `AUG${Math.floor(100 + Math.random() * 900)}`,
-            expiry_date: '2026-12-31',
-            quantity: 20,
-            free_quantity: 2,
-            purchase_price: 142.00,
-            mrp: 205.00,
-            selling_price: 205.00,
-            discount: 2,
-            gst_rate: 5,
-            taxable_amount: 2783.20,
-            cgst_amount: 69.58,
-            sgst_amount: 69.58,
-            igst_amount: 0,
-            total_amount: 2922.36
-          },
-          {
-            medicine_name: 'Pan 40 Gastro-Resistant Tablet',
-            batch_number: `PAN${Math.floor(100 + Math.random() * 900)}`,
-            expiry_date: '2027-04-30',
-            quantity: 25,
-            free_quantity: 2,
-            purchase_price: 72.50,
-            mrp: 155.00,
-            selling_price: 155.00,
-            discount: 2,
-            gst_rate: 5,
-            taxable_amount: 1749.30,
-            cgst_amount: 43.73,
-            sgst_amount: 43.73,
-            igst_amount: 0,
-            total_amount: 1836.77
-          }
-        ]
-      });
-
-      // Sample Invoice 2 from Aarav Healthcare
-      await PurchaseService.createPurchase({
-        supplier_id: ah.id,
-        invoice_number: `AH-${Math.floor(1000 + Math.random() * 9000)}`,
-        invoice_date: new Date(Date.now() - 10 * 24 * 3600 * 1000).toISOString().split('T')[0],
-        due_date: new Date(Date.now() + 20 * 24 * 3600 * 1000).toISOString().split('T')[0],
-        subtotal: 7800.00,
-        discount: 156.00,
-        taxable_amount: 7644.00,
-        cgst_amount: 191.10,
-        sgst_amount: 191.10,
-        igst_amount: 0,
-        total_tax: 382.20,
-        round_off: -0.20,
-        grand_total: 8026.00,
-        paid_amount: 8026.00,
-        balance_amount: 0.00,
-        payment_status: 'PAID',
-        notes: 'Paid via ICICI Net Banking on receipt.',
-        items: [
-          {
-            medicine_name: 'Azithral 500mg Tablet',
-            batch_number: `AZ${Math.floor(100 + Math.random() * 900)}`,
-            expiry_date: '2027-06-30',
-            quantity: 30,
-            free_quantity: 3,
-            purchase_price: 85.00,
-            mrp: 132.00,
-            selling_price: 132.00,
-            discount: 2,
-            gst_rate: 5,
-            taxable_amount: 2499.00,
-            cgst_amount: 62.48,
-            sgst_amount: 62.48,
-            igst_amount: 0,
-            total_amount: 2623.95
-          },
-          {
-            medicine_name: 'Telma 40mg Tablet',
-            batch_number: `TEL${Math.floor(100 + Math.random() * 900)}`,
-            expiry_date: '2027-10-31',
-            quantity: 35,
-            free_quantity: 3,
-            purchase_price: 150.00,
-            mrp: 245.00,
-            selling_price: 245.00,
-            discount: 2,
-            gst_rate: 5,
-            taxable_amount: 5145.00,
-            cgst_amount: 128.63,
-            sgst_amount: 128.63,
-            igst_amount: 0,
-            total_amount: 5402.25
-          }
-        ]
-      });
-
-      await fetchInitial();
-      setSuccessMsg('✅ Real Gujarat pharma purchase bills created and stock synced!');
-      setTimeout(() => setSuccessMsg(''), 4000);
-    } catch (err: any) {
-      setError(err.message || 'Failed to load sample invoices');
-    } finally {
-      setIsSeeding(false);
-    }
-  };
-
   return (
     <div className="space-y-6 pb-16 w-full max-w-7xl mx-auto px-2 sm:px-4">
       {/* 1. Top Header Banner */}
@@ -978,25 +767,6 @@ export default function Purchases() {
               <>
                 <Wand2 className="w-4 h-4 mr-2 text-amber-300" />
                 AI Scan Invoice
-              </>
-            )}
-          </button>
-
-          <button
-            onClick={handleSeedSamplePurchases}
-            disabled={isSeeding}
-            title="Load live sample purchase invoices"
-            className="flex items-center whitespace-nowrap px-3.5 sm:px-4 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl text-xs sm:text-sm font-semibold backdrop-blur-md border border-white/10 transition-all hover:scale-[1.02] disabled:opacity-60 shrink-0"
-          >
-            {isSeeding ? (
-              <>
-                <RefreshCw className="w-4 h-4 mr-2 animate-spin text-amber-300" />
-                Loading Bills...
-              </>
-            ) : (
-              <>
-                <Sparkles className="w-4 h-4 mr-2 text-amber-300" />
-                Load Sample Bills
               </>
             )}
           </button>
@@ -1154,32 +924,15 @@ export default function Purchases() {
             </div>
             <div>
               <p className="text-base font-bold text-slate-700">No purchase invoices found</p>
-              <p className="text-sm text-slate-500 mt-1">Add a new invoice or click below to load real Gujarat stockist invoices.</p>
+              <p className="text-sm text-slate-500 mt-1">Upload an invoice with AI Scan Invoice or add your first purchase manually.</p>
             </div>
             <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
               <button
-                onClick={handleSeedSamplePurchases}
-                disabled={isSeeding}
-                className="inline-flex items-center px-5 py-2.5 bg-pharmacy-600 hover:bg-pharmacy-700 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-pharmacy-600/20 hover:scale-[1.02] disabled:opacity-60"
-              >
-                {isSeeding ? (
-                  <>
-                    <RefreshCw className="w-3.5 h-3.5 mr-2 animate-spin" />
-                    Loading Invoices...
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-3.5 h-3.5 mr-1.5" />
-                    Load Sample Purchase Bills
-                  </>
-                )}
-              </button>
-              <button
                 onClick={handleOpenAdd}
-                className="inline-flex items-center px-5 py-2.5 bg-white border border-slate-300 text-slate-700 hover:bg-slate-50 rounded-xl text-xs font-bold transition-all shadow-sm"
+                className="inline-flex items-center px-5 py-2.5 bg-pharmacy-600 hover:bg-pharmacy-700 text-white rounded-xl text-xs font-bold transition-all shadow-md"
               >
                 <Plus className="w-3.5 h-3.5 mr-1.5" />
-                Create Manually
+                Add Purchase Invoice
               </button>
             </div>
           </div>

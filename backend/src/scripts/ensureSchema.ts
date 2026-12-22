@@ -624,6 +624,13 @@ export const ensureSchema = async () => {
       console.warn('⚠️ FK delete-safety note:', fkErr);
     }
 
+    // Ensure medicine 2-step pending order columns exist
+    await pool.query(`
+      ALTER TABLE medicines ADD COLUMN IF NOT EXISTS pending_order_qty INTEGER DEFAULT NULL;
+      ALTER TABLE medicines ADD COLUMN IF NOT EXISTS pending_order_distributor_id INTEGER DEFAULT NULL;
+      ALTER TABLE medicines ADD COLUMN IF NOT EXISTS pending_order_date TIMESTAMP WITH TIME ZONE DEFAULT NULL;
+    `);
+
     console.log('✅ Database schema verified and updated successfully.');
   } catch (error) {
     console.error('⚠️ Note during schema check:', error);

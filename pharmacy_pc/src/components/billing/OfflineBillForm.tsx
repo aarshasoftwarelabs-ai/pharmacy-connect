@@ -53,7 +53,12 @@ export default function OfflineBillForm({ onSuccess, catalogRefreshKey = 0 }: Pr
   const [barcodeInput, setBarcodeInput] = useState('');
   const [barcodeStatus, setBarcodeStatus] = useState<{ type: 'success' | 'error' | 'idle'; message: string } | null>(null);
   const [expandedSubIndex, setExpandedSubIndex] = useState<number | null>(null);
+  const [stockConfirmNeeded, setStockConfirmNeeded] = useState<string | null>(null);
   const barcodeInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setStockConfirmNeeded(null);
+  }, [items]);
 
   // Real-Time Mobile Barcode Scanner Alert
   const [mobileScanAlert, setMobileScanAlert] = useState<{
@@ -569,9 +574,48 @@ export default function OfflineBillForm({ onSuccess, catalogRefreshKey = 0 }: Pr
       return;
     }
 
+    // Hard safety block: prevent accidentally selling expired medicines
+    for (const item of items) {
+      const trimmed = item.medicineName.trim().toLowerCase();
+      const matched =
+        (item.medicineId !== undefined && item.medicineId !== null && item.medicineId !== ''
+          ? catalogue.find(m => String(m.id) === String(item.medicineId))
+          : undefined) ||
+        catalogue.find(m => m.name.trim().toLowerCase() === trimmed);
+      if (matched) {
+        const meta = getMedicineBillingMeta(matched);
+        if (meta.expiryStatus === 'EXPIRED') {
+          setError(`Cannot sell expired medicine: "${matched.name}" (Expired ${meta.expiryLabel}). Remove it from cart or update batch expiry first.`);
+          return;
+        }
+      }
+    }
+
+    // Low / Out-of-stock inline confirmation guard (prevents accidental 0-stock billing)
+    const lowStockIssues: string[] = [];
+    for (const item of items) {
+      const trimmed = item.medicineName.trim().toLowerCase();
+      const matched =
+        (item.medicineId !== undefined && item.medicineId !== null && item.medicineId !== ''
+          ? catalogue.find(m => String(m.id) === String(item.medicineId))
+          : undefined) ||
+        catalogue.find(m => m.name.trim().toLowerCase() === trimmed);
+      if (matched) {
+        const avail = Number(matched.currentStock ?? matched.stock ?? 0);
+        if (!item.isLooseTablet && avail < item.quantity) {
+          lowStockIssues.push(`${matched.name} (Stock: ${avail}, Billing: ${item.quantity})`);
+        }
+      }
+    }
+    if (lowStockIssues.length > 0 && !stockConfirmNeeded) {
+      setStockConfirmNeeded(`Insufficient counter stock for: ${lowStockIssues.join(', ')}. Click "Complete Billing" again to bill anyway.`);
+      return;
+    }
+
     try {
       setLoading(true);
       setError(null);
+      setStockConfirmNeeded(null);
 
       const newBill = await BillingService.createBill({
         pharmacyId: getPharmacyId(),
@@ -1121,6 +1165,12 @@ export default function OfflineBillForm({ onSuccess, catalogRefreshKey = 0 }: Pr
               <span className="text-sm font-extrabold text-slate-800">Total Payable</span>
               <span className="text-2xl font-black text-emerald-600">₹{total.toFixed(2)}</span>
             </div>
+
+            {stockConfirmNeeded && (
+              <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-800">
+                {stockConfirmNeeded}
+              </div>
+            )}
 
             <button
               type="submit"

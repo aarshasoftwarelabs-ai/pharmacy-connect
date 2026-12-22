@@ -89,6 +89,24 @@ export class DistributorService {
 
   static async getDistributors(pharmacyId: number) {
     try {
+      const missingSuppliersRes = await pool.query(
+        `SELECT s.supplier_name, s.email, s.mobile, s.alternate_phone, s.address, s.city, s.state
+         FROM suppliers s
+         WHERE s.pharmacy_id = $1
+           AND s.status = 'ACTIVE'
+           AND NOT EXISTS (
+             SELECT 1 FROM distributors d
+             WHERE d.pharmacy_id = $1 AND LOWER(TRIM(d.name)) = LOWER(TRIM(s.supplier_name))
+           )
+         ORDER BY s.supplier_name ASC`,
+        [pharmacyId]
+      );
+      if (missingSuppliersRes.rows.length > 0) {
+        for (const s of missingSuppliersRes.rows) {
+          await this.syncSupplierToDistributor(pharmacyId, s);
+        }
+      }
+
       const query = `
         SELECT id, name, email, whatsapp_number as "whatsappNumber", address,
                created_at as "createdAt", updated_at as "updatedAt"
@@ -96,24 +114,7 @@ export class DistributorService {
         WHERE pharmacy_id = $1
         ORDER BY name ASC;
       `;
-      let result = await pool.query(query, [pharmacyId]);
-
-      if (result.rows.length === 0) {
-        const suppliersRes = await pool.query(
-          `SELECT supplier_name, email, mobile, alternate_phone, address, city, state
-           FROM suppliers
-           WHERE pharmacy_id = $1 AND status = 'ACTIVE'
-           ORDER BY supplier_name ASC`,
-          [pharmacyId]
-        );
-        for (const s of suppliersRes.rows) {
-          await this.syncSupplierToDistributor(pharmacyId, s);
-        }
-        if (suppliersRes.rows.length > 0) {
-          result = await pool.query(query, [pharmacyId]);
-        }
-      }
-
+      const result = await pool.query(query, [pharmacyId]);
       return result.rows;
     } catch (err: any) {
       if (err.code === '42P01') { // relation does not exist

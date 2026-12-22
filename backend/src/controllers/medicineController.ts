@@ -114,6 +114,41 @@ export class MedicineController {
     }
   }
 
+  static async placeOrder(req: Request, res: Response, next: NextFunction) {
+    try {
+      const pharmacyId = resolveScopedPharmacyId(req as AuthenticatedRequest);
+      const medicineId = parseInt(req.params.id, 10);
+      if (isNaN(medicineId)) {
+        return res.status(400).json({ success: false, message: 'Invalid medicine ID' });
+      }
+      const result = await MedicineService.placeMedicineOrder(pharmacyId, medicineId, {
+        quantity: req.body?.quantity,
+        distributorId: req.body?.distributorId,
+      });
+      res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async receiveOrder(req: Request, res: Response, next: NextFunction) {
+    try {
+      const pharmacyId = resolveScopedPharmacyId(req as AuthenticatedRequest);
+      const medicineId = parseInt(req.params.id, 10);
+      if (isNaN(medicineId)) {
+        return res.status(400).json({ success: false, message: 'Invalid medicine ID' });
+      }
+      const result = await MedicineService.receiveMedicineOrder(pharmacyId, medicineId, {
+        quantity: req.body?.quantity,
+        batchNumber: req.body?.batchNumber,
+        expiryDate: req.body?.expiryDate,
+      });
+      res.status(200).json({ success: true, data: result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async getDeadStock(req: Request, res: Response, next: NextFunction) {
     try {
       const pharmacyId = resolveScopedPharmacyId(req as AuthenticatedRequest);
