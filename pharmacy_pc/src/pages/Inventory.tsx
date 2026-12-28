@@ -21,7 +21,7 @@ import {
   X,
   Building2
 } from 'lucide-react';
-import { fetchMedicines, createMedicine, updateMedicine, deleteMedicine, generateMissingBarcodes, lookupMedicineByBarcode, placeMedicineOrder, receiveMedicineOrder, createPurchaseOrderBatch, assignMedicineDistributor } from '../services/medicineService';
+import { fetchMedicines, createMedicine, updateMedicine, deleteMedicine, generateMissingBarcodes, lookupMedicineByBarcode, placeMedicineOrder, receiveMedicineOrder, createPurchaseOrderBatch } from '../services/medicineService';
 import { fetchDistributors, Distributor } from '../services/distributorService';
 import { PharmacyService, PharmacyProfile, DashboardOutletContext } from '../services/pharmacyService';
 import { Medicine } from '../types/medicine';
@@ -67,7 +67,6 @@ export default function Inventory() {
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'LOW_STOCK' | 'OUT_OF_STOCK'>('ALL');
   const [agencyFilter, setAgencyFilter] = useState<string>('ALL');
-  const [assigningAgencyMedId, setAssigningAgencyMedId] = useState<string | null>(null);
   const [selectedDistributorId, setSelectedDistributorId] = useState<number | ''>('');
   const [orderQtyInput, setOrderQtyInput] = useState<number>(10);
   const [placingOrder, setPlacingOrder] = useState(false);
@@ -503,40 +502,6 @@ export default function Inventory() {
       setDeleteError(err?.message || 'Failed to delete medicine. Please try again.');
     } finally {
       setDeleting(false);
-    }
-  };
-
-  const handleQuickAssignDistributor = async (item: Medicine, nextDistIdStr: string) => {
-    const nextDistId = nextDistIdStr ? Number(nextDistIdStr) : null;
-    const distObj = nextDistId ? distributors.find(d => d.id === nextDistId) : undefined;
-    try {
-      setAssigningAgencyMedId(item.id);
-      await assignMedicineDistributor({
-        medicineId: Number(item.id),
-        medicineName: item.name,
-        distributorId: nextDistId,
-      });
-      setMedicines(prev =>
-        prev.map(m =>
-          m.id === item.id
-            ? {
-                ...m,
-                preferredDistributorId: nextDistId,
-                distributorName: distObj ? distObj.name : null,
-              }
-            : m,
-        ),
-      );
-      setInventoryNotice({
-        type: 'success',
-        text: distObj
-          ? `Assigned "${item.name}" to ${distObj.name}.`
-          : `Cleared distributor assignment for "${item.name}".`,
-      });
-    } catch (err: any) {
-      setInventoryNotice({ type: 'error', text: err?.message || 'Failed to update distributor' });
-    } finally {
-      setAssigningAgencyMedId(null);
     }
   };
 
@@ -1009,35 +974,25 @@ export default function Inventory() {
                         </div>
                       </td>
                       <td className="px-4 py-4">
-                        {distributors.length > 0 ? (
-                          <select
-                            value={item.preferredDistributorId ? String(item.preferredDistributorId) : ''}
-                            disabled={assigningAgencyMedId === item.id}
-                            onChange={(e) => void handleQuickAssignDistributor(item, e.target.value)}
-                            title={item.distributorName ? `Supplied by ${item.distributorName}` : 'Assign Distributor / Agency'}
-                            className={`max-w-[195px] text-xs font-semibold rounded-lg px-2.5 py-1.5 border focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-colors cursor-pointer disabled:opacity-50 ${
-                              item.distributorName || item.preferredDistributorId
-                                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                                : 'bg-slate-50 border-dashed border-slate-300 text-slate-500'
-                            }`}
-                          >
-                            <option value="">
-                              {item.distributorName && !item.preferredDistributorId ? item.distributorName : 'Assign Agency...'}
-                            </option>
-                            {distributors.map(d => (
-                              <option key={d.id} value={d.id}>
-                                {d.name}
-                              </option>
-                            ))}
-                          </select>
-                        ) : item.distributorName ? (
-                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-semibold whitespace-nowrap">
-                            <Building2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                            <span>{item.distributorName}</span>
-                          </span>
-                        ) : (
-                          <span className="text-xs text-slate-400 italic">Not assigned</span>
-                        )}
+                        {(() => {
+                          const resolvedAgencyName =
+                            item.distributorName?.trim() ||
+                            item.pendingOrderDistributorName?.trim() ||
+                            (item.preferredDistributorId
+                              ? distributors.find(d => d.id === Number(item.preferredDistributorId))?.name || ''
+                              : '');
+                          return resolvedAgencyName ? (
+                            <span
+                              title={resolvedAgencyName}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-semibold whitespace-nowrap"
+                            >
+                              <Building2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                              <span>{resolvedAgencyName}</span>
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-400 italic whitespace-nowrap">Direct / Opening Stock</span>
+                          );
+                        })()}
                       </td>
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-2">
