@@ -16,7 +16,7 @@ import { Medicine } from '../../types/medicine';
 import { Distributor } from '../../services/distributorService';
 import { FileDown as PoFileDownIcon } from 'lucide-react';
 import { createPurchaseOrderBatch } from '../../services/medicineService';
-import { exportPurchaseOrderPdf, PurchaseOrderPrintData } from '../../utils/printUtils';
+import { exportPurchaseOrderPdf, PurchaseOrderPrintData, resolveMedicinePurchaseRate } from '../../utils/printUtils';
 import { openExternalLink, sendPurchaseOrderWhatsApp } from '../../utils/whatsappUtils';
 
 interface ShortageBookModuleProps {
@@ -155,7 +155,7 @@ export default function ShortageBookModule({
       const stock = m.currentStock ?? m.stock ?? 0;
       const orderQty = getOrderQty(m);
       totalUnits += orderQty;
-      const unitCost = Number(m.purchasePrice || 0) || (Number(m.sellingPrice || 0) * 0.75);
+      const unitCost = resolveMedicinePurchaseRate(m) || (Number(m.sellingPrice || 0) * 0.75);
       estTotalCost += (unitCost * orderQty);
 
       const strengthInfo = m.strength ? ` [${m.strength}]` : '';
@@ -205,7 +205,7 @@ export default function ShortageBookModule({
   const buildLocalPoPrintData = (itemsToOrder: Medicine[], distObj: Distributor): PurchaseOrderPrintData => {
     const poItems = itemsToOrder.map(m => {
       const orderQty = getOrderQty(m);
-      const rateNum = Number(m.purchasePrice || 0);
+      const rateNum = resolveMedicinePurchaseRate(m);
       const estRate = rateNum > 0 ? Number(rateNum.toFixed(2)) : null;
       const estAmount = estRate ? Number((estRate * orderQty).toFixed(2)) : null;
       return {
@@ -601,7 +601,7 @@ export default function ShortageBookModule({
                   const orderQty = getOrderQty(m);
                   const isSelected = selectedIds.has(m.id);
                   const isZero = stock <= 0;
-                  const unitCost = Number(m.purchasePrice || 0) || (Number(m.sellingPrice || 0) * 0.75);
+                  const unitCost = resolveMedicinePurchaseRate(m) || (Number(m.sellingPrice || 0) * 0.75);
                   const lineCost = unitCost * orderQty;
 
                   return (

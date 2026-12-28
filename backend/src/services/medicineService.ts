@@ -200,6 +200,12 @@ export class MedicineService {
       SELECT m.id, m.pharmacy_id as "pharmacyId", m.name, m.generic_name as "genericName", 
              m.category, m.strength, m.sku, m.barcode, m.current_stock as "currentStock", 
              m.minimum_stock as "minimumStock", m.selling_price as "sellingPrice",
+             COALESCE(
+               NULLIF(m.purchase_price, 0),
+               (SELECT mbp.purchase_price FROM medicine_batches mbp WHERE mbp.medicine_id = m.id AND mbp.pharmacy_id = $1 AND mbp.purchase_price > 0 ORDER BY mbp.id DESC LIMIT 1),
+               (SELECT pi2.purchase_price FROM purchase_items pi2 JOIN purchase_invoices p2 ON p2.id = pi2.purchase_invoice_id WHERE p2.pharmacy_id = $1 AND pi2.medicine_id = m.id AND pi2.purchase_price > 0 ORDER BY pi2.id DESC LIMIT 1),
+               0
+             ) as "purchasePrice",
              COALESCE(m.mrp, m.selling_price) as "mrp",
              m.image_url as "imageUrl", m.hsn_code as "hsnCode", m.gst_rate as "gstRate",
              m.pack_size as "packSize", m.mfg_date as "mfgDate",
@@ -281,6 +287,12 @@ export class MedicineService {
       SELECT m.id, m.pharmacy_id as "pharmacyId", m.name, m.generic_name as "genericName", 
              m.category, m.strength, m.sku, m.barcode, m.current_stock as "currentStock", 
              m.minimum_stock as "minimumStock", m.selling_price as "sellingPrice",
+             COALESCE(
+               NULLIF(m.purchase_price, 0),
+               (SELECT mbp.purchase_price FROM medicine_batches mbp WHERE mbp.medicine_id = m.id AND mbp.pharmacy_id = $1 AND mbp.purchase_price > 0 ORDER BY mbp.id DESC LIMIT 1),
+               (SELECT pi2.purchase_price FROM purchase_items pi2 JOIN purchase_invoices p2 ON p2.id = pi2.purchase_invoice_id WHERE p2.pharmacy_id = $1 AND pi2.medicine_id = m.id AND pi2.purchase_price > 0 ORDER BY pi2.id DESC LIMIT 1),
+               0
+             ) as "purchasePrice",
              COALESCE(m.mrp, m.selling_price) as "mrp",
              m.manufacturer, m.expiry_date as "expiryDate"
       FROM medicines m
@@ -1933,11 +1945,17 @@ Return ONLY a valid JSON object (no markdown) with accurate pharmacological meta
 
       const medIds = Array.from(normalizedMap.keys());
       const medRes = await client.query(
-        `SELECT id, name, generic_name, strength, manufacturer, pack_size, hsn_code,
-                purchase_price, mrp, selling_price, preferred_distributor_id
-         FROM medicines
-         WHERE pharmacy_id = $1 AND id = ANY($2::int[])
-         ORDER BY name ASC`,
+        `SELECT m.id, m.name, m.generic_name, m.strength, m.manufacturer, m.pack_size, m.hsn_code,
+                COALESCE(
+                  NULLIF(m.purchase_price, 0),
+                  (SELECT mbp.purchase_price FROM medicine_batches mbp WHERE mbp.medicine_id = m.id AND mbp.pharmacy_id = $1 AND mbp.purchase_price > 0 ORDER BY mbp.id DESC LIMIT 1),
+                  (SELECT pi2.purchase_price FROM purchase_items pi2 JOIN purchase_invoices p2 ON p2.id = pi2.purchase_invoice_id WHERE p2.pharmacy_id = $1 AND pi2.medicine_id = m.id AND pi2.purchase_price > 0 ORDER BY pi2.id DESC LIMIT 1),
+                  0
+                ) as purchase_price,
+                m.mrp, m.selling_price, m.preferred_distributor_id
+         FROM medicines m
+         WHERE m.pharmacy_id = $1 AND m.id = ANY($2::int[])
+         ORDER BY m.name ASC`,
         [pharmacyId, medIds],
       );
       if (medRes.rows.length === 0) {

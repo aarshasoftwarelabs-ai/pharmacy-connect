@@ -578,6 +578,18 @@ export interface PurchaseOrderPrintData {
   notes?: string | null;
 }
 
+export const resolveMedicinePurchaseRate = (med: {
+  purchasePrice?: number | string | null;
+  batches?: Array<{ purchasePrice?: number | string | null }>;
+}): number => {
+  const direct = Number(med?.purchasePrice || 0);
+  if (direct > 0) return direct;
+  const batchRate = Number(
+    med?.batches?.find(b => Number(b?.purchasePrice || 0) > 0)?.purchasePrice || 0,
+  );
+  return batchRate > 0 ? batchRate : 0;
+};
+
 const escapePoHtml = (val: unknown): string =>
   String(val ?? '')
     .replace(/&/g, '&amp;')

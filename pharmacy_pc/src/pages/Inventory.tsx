@@ -28,7 +28,7 @@ import { Medicine } from '../types/medicine';
 import MedicineForm from '../components/medicines/MedicineForm';
 import { AudioAlert } from '../utils/audioAlertService';
 import { openExternalLink, sendPurchaseOrderWhatsApp } from '../utils/whatsappUtils';
-import { exportPurchaseOrderPdf, PurchaseOrderPrintData } from '../utils/printUtils';
+import { exportPurchaseOrderPdf, PurchaseOrderPrintData, resolveMedicinePurchaseRate } from '../utils/printUtils';
 import { getPharmacyId } from '../config/development';
 import ExpiryReturnModule from '../components/inventory/ExpiryReturnModule';
 import DistributorCsvImport from '../components/inventory/DistributorCsvImport';
@@ -301,7 +301,7 @@ export default function Inventory() {
     if (combinedItems.length === 0) return;
     const dist = selectedDistributorId !== '' ? distributors.find(d => d.id === Number(selectedDistributorId)) : undefined;
     const poItems = combinedItems.map(({ medicine: m, qty }) => {
-      const rateNum = Number(m.purchasePrice || 0);
+      const rateNum = resolveMedicinePurchaseRate(m);
       const estRate = rateNum > 0 ? Number(rateNum.toFixed(2)) : null;
       const estAmount = estRate ? Number((estRate * qty).toFixed(2)) : null;
       return {
