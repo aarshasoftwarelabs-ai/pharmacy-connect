@@ -22,6 +22,8 @@ router.get('/', authenticate, requirePermission('MEDICINES_VIEW'), MedicineContr
 router.get('/lookup-barcode/:barcode', authenticate, MedicineController.lookupBarcode);
 router.get('/substitutes', authenticate, MedicineController.getSubstitutes);
 router.get('/near-expiry', authenticate, DistributorController.getExpiringMedicines);
+router.get('/public-po/:token/pdf', MedicineController.downloadPublicPurchaseOrderPdf);
+router.post('/purchase-orders', authenticate, requirePermission('MEDICINES_EDIT'), requireActiveLicense, MedicineController.createPurchaseOrder);
 router.get('/shortage', authenticate, MedicineController.getShortageMedicines);
 router.get('/dead-stock', authenticate, requirePermission('MEDICINES_VIEW'), MedicineController.getDeadStock);
 router.post('/', authenticate, requirePermission('MEDICINES_CREATE'), requireActiveLicense, MedicineController.createMedicine);

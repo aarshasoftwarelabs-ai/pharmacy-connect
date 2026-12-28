@@ -631,6 +631,28 @@ export const ensureSchema = async () => {
       ALTER TABLE medicines ADD COLUMN IF NOT EXISTS pending_order_date TIMESTAMP WITH TIME ZONE DEFAULT NULL;
     `);
 
+    // Ensure purchase_orders table exists for unified PO PDF generation & tracking
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS purchase_orders (
+        id SERIAL PRIMARY KEY,
+        pharmacy_id INTEGER NOT NULL REFERENCES pharmacies(id) ON DELETE CASCADE,
+        distributor_id INTEGER REFERENCES distributors(id) ON DELETE SET NULL,
+        po_number VARCHAR(64) NOT NULL,
+        distributor_name VARCHAR(255) NOT NULL,
+        distributor_whatsapp VARCHAR(64),
+        distributor_email VARCHAR(255),
+        distributor_address TEXT,
+        items JSONB NOT NULL DEFAULT '[]'::jsonb,
+        total_items INTEGER NOT NULL DEFAULT 0,
+        total_qty INTEGER NOT NULL DEFAULT 0,
+        estimated_total NUMERIC(12,2) NOT NULL DEFAULT 0,
+        notes TEXT,
+        status VARCHAR(32) NOT NULL DEFAULT 'ORDERED',
+        created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+      );
+      CREATE INDEX IF NOT EXISTS idx_purchase_orders_pharmacy ON purchase_orders(pharmacy_id, created_at DESC);
+    `);
+
     console.log('✅ Database schema verified and updated successfully.');
   } catch (error) {
     console.error('⚠️ Note during schema check:', error);

@@ -123,13 +123,13 @@ const formatIstDate = (raw?: string | Date): string => {
   });
 };
 
-type FontKey = 'F1' | 'F2' | 'F3' | 'F4';
+export type FontKey = 'F1' | 'F2' | 'F3' | 'F4';
 
-const drawText = (cmds: string[], x: number, y: number, text: unknown, font: FontKey = 'F1', size = 10, rgb = '0.08 0.11 0.17') => {
+export const drawText = (cmds: string[], x: number, y: number, text: unknown, font: FontKey = 'F1', size = 10, rgb = '0.08 0.11 0.17') => {
   cmds.push(`BT /${font} ${size} Tf ${rgb} rg 1 0 0 1 ${x.toFixed(2)} ${y.toFixed(2)} Tm (${escapePdfText(text)}) Tj ET`);
 };
 
-const drawLine = (cmds: string[], x1: number, y1: number, x2: number, y2: number, width = 0.6, rgb = '0.82 0.85 0.89', dashed = false) => {
+export const drawLine = (cmds: string[], x1: number, y1: number, x2: number, y2: number, width = 0.6, rgb = '0.82 0.85 0.89', dashed = false) => {
   const dashPrefix = dashed ? '[2 2] 0 d ' : '[] 0 d ';
   cmds.push(`${dashPrefix}${width} w ${rgb} RG ${x1.toFixed(2)} ${y1.toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`);
 };
@@ -440,6 +440,51 @@ const buildThermalPages = (bill: PdfBillData, format: '80MM' | '58MM'): { pageW:
 /**
  * Generates a compliant PDF 1.4 Tax Invoice buffer in A4, 80MM POS, or 58MM POS layout.
  */
+export const compilePdfFromStreams = (pageW: number, pageH: number, streams: string[]): Buffer => {
+  const objects: string[] = [];
+  const safeStreams = streams.length > 0 ? streams : [''];
+  const pageRefs = safeStreams.map((_, idx) => `${7 + idx * 2} 0 R`);
+
+  objects.push(`1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`);
+  objects.push(`2 0 obj\n<< /Type /Pages /Kids [${pageRefs.join(' ')}] /Count ${safeStreams.length} >>\nendobj\n`);
+  objects.push(`3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n`);
+  objects.push(`4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n`);
+  objects.push(`5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier /Encoding /WinAnsiEncoding >>\nendobj\n`);
+  objects.push(`6 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Courier-Bold /Encoding /WinAnsiEncoding >>\nendobj\n`);
+
+  safeStreams.forEach((stream, idx) => {
+    const pageObjNum = 7 + idx * 2;
+    const contentObjNum = pageObjNum + 1;
+    objects.push(
+      `${pageObjNum} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW.toFixed(2)} ${pageH.toFixed(2)}] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R /F4 6 0 R >> >> /Contents ${contentObjNum} 0 R >>\nendobj\n`,
+    );
+    const streamLen = Buffer.byteLength(stream, 'latin1');
+    objects.push(
+      `${contentObjNum} 0 obj\n<< /Length ${streamLen} >>\nstream\n${stream}\nendstream\nendobj\n`,
+    );
+  });
+
+  const chunks: string[] = ['%PDF-1.4\n%\xE2\xE3\xCF\xD3\n'];
+  const offsets: number[] = [0];
+  let byteOffset = Buffer.byteLength(chunks[0], 'latin1');
+
+  for (const obj of objects) {
+    offsets.push(byteOffset);
+    chunks.push(obj);
+    byteOffset += Buffer.byteLength(obj, 'latin1');
+  }
+
+  const xrefOffset = byteOffset;
+  let xref = `xref\n0 ${offsets.length}\n0000000000 65535 f \n`;
+  for (let i = 1; i < offsets.length; i++) {
+    xref += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  const trailer = `trailer\n<< /Size ${offsets.length} /Root 1 0 R >>\nstartxref\n${xrefOffset}\n%%EOF\n`;
+  chunks.push(xref, trailer);
+
+  return Buffer.from(chunks.join(''), 'latin1');
+};
+
 export const generateBillInvoicePdf = (bill: PdfBillData, format: PdfInvoiceFormat = 'A4'): Buffer => {
   const normalized = normalizePdfFormat(format);
   const { pageW, pageH, streams } =

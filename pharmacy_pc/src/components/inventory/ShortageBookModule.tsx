@@ -14,18 +14,32 @@ import {
 } from 'lucide-react';
 import { Medicine } from '../../types/medicine';
 import { Distributor } from '../../services/distributorService';
-import { openExternalLink } from '../../utils/whatsappUtils';
+import { FileDown as PoFileDownIcon } from 'lucide-react';
+import { createPurchaseOrderBatch } from '../../services/medicineService';
+import { exportPurchaseOrderPdf, PurchaseOrderPrintData } from '../../utils/printUtils';
+import { openExternalLink, sendPurchaseOrderWhatsApp } from '../../utils/whatsappUtils';
 
 interface ShortageBookModuleProps {
   medicines: Medicine[];
   distributors: Distributor[];
   pharmacyName?: string;
+  pharmacy?: {
+    id?: number;
+    name?: string;
+    address?: string | null;
+    phone?: string | null;
+    gstin?: string | null;
+    regNo?: string | null;
+  } | null;
+  onOrderPlaced?: () => void;
 }
 
 export default function ShortageBookModule({ 
   medicines = [], 
   distributors = [], 
-  pharmacyName = 'My Pharmacy'
+  pharmacyName = 'My Pharmacy',
+  pharmacy = null,
+  onOrderPlaced,
 }: ShortageBookModuleProps) {
   const [searchTerm, setSearchTerm] = useState('');
   const [filterType, setFilterType] = useState<'ALL' | 'OUT_OF_STOCK' | 'CRITICAL'>('ALL');
@@ -33,6 +47,8 @@ export default function ShortageBookModule({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [customQuantities, setCustomQuantities] = useState<Record<string, number>>({});
   const [copiedToast, setCopiedToast] = useState(false);
+  const [poLoading, setPoLoading] = useState(false);
+  const [poNotice, setPoNotice] = useState<{ type: 'success' | 'error'; text: string; pdfUrl?: string } | null>(null);
 
   // Compute all shortage medicines: stock <= minimumStock or stock <= 10
   const allShortageItems = useMemo(() => {
@@ -139,7 +155,7 @@ export default function ShortageBookModule({
       const stock = m.currentStock ?? m.stock ?? 0;
       const orderQty = getOrderQty(m);
       totalUnits += orderQty;
-      const unitCost = m.purchasePrice || (m.sellingPrice * 0.75);
+      const unitCost = Number(m.purchasePrice || 0) || (Number(m.sellingPrice || 0) * 0.75);
       estTotalCost += (unitCost * orderQty);
 
       const strengthInfo = m.strength ? ` [${m.strength}]` : '';
@@ -154,22 +170,162 @@ export default function ShortageBookModule({
     return msg;
   };
 
-  const handleSendWhatsApp = () => {
-    const msg = generateWhatsAppMessage();
-    if (!msg) return;
+  const resolveSingleAgency = (
+    itemsToOrder: Medicine[],
+  ): { distributor?: Distributor; error?: string } => {
+    if (selectedDistributor !== 'ALL') {
+      const explicitDist = distributors.find(d => String(d.id) === selectedDistributor);
+      if (explicitDist) return { distributor: explicitDist };
+    }
 
-    const distObj = distributors.find(d => String(d.id) === selectedDistributor);
-    const phone = distObj?.whatsappNumber ? distObj.whatsappNumber.replace(/\D/g, '') : '';
+    const assignedIds = Array.from(
+      new Set(
+        itemsToOrder
+          .map(m => Number(m.preferredDistributorId || 0))
+          .filter(id => id > 0),
+      ),
+    );
 
-    if (phone) {
-      const fullPhone = phone.length === 10 ? `91${phone}` : phone;
-      openExternalLink(`https://api.whatsapp.com/send?phone=${fullPhone}&text=${encodeURIComponent(msg)}`);
-    } else {
-      // Copy to clipboard
-      navigator.clipboard.writeText(msg);
-      setCopiedToast(true);
-      setTimeout(() => setCopiedToast(false), 3500);
-      openExternalLink(`https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`);
+    if (assignedIds.length === 1) {
+      const matched = distributors.find(d => d.id === assignedIds[0]);
+      if (matched) return { distributor: matched };
+    }
+
+    if (assignedIds.length > 1) {
+      return {
+        error: 'Selected items belong to multiple agencies. Please choose one Wholesaler / Agency from the dropdown or check items from a single agency.',
+      };
+    }
+
+    return {
+      error: 'Please select a Wholesaler / Agency from the dropdown above before creating a Purchase Order.',
+    };
+  };
+
+  const buildLocalPoPrintData = (itemsToOrder: Medicine[], distObj: Distributor): PurchaseOrderPrintData => {
+    const poItems = itemsToOrder.map(m => {
+      const orderQty = getOrderQty(m);
+      const rateNum = Number(m.purchasePrice || 0);
+      const estRate = rateNum > 0 ? Number(rateNum.toFixed(2)) : null;
+      const estAmount = estRate ? Number((estRate * orderQty).toFixed(2)) : null;
+      return {
+        medicineId: Number(m.id),
+        name: m.name,
+        genericName: m.genericName || null,
+        strength: m.strength || null,
+        manufacturer: m.manufacturer || null,
+        packSize: m.packSize || null,
+        hsnCode: m.hsnCode || null,
+        orderQty,
+        estRate,
+        estAmount,
+      };
+    });
+
+    const totalQty = poItems.reduce((s, it) => s + it.orderQty, 0);
+    const estimatedTotal = Number(poItems.reduce((s, it) => s + Number(it.estAmount || 0), 0).toFixed(2));
+    const ymd = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+
+    return {
+      poNumber: `PO-${ymd}-DRAFT`,
+      orderDate: new Date().toISOString(),
+      status: 'ORDERED',
+      pharmacy: {
+        name: pharmacy?.name || pharmacyName,
+        address: pharmacy?.address || null,
+        phone: pharmacy?.phone || null,
+        gstin: pharmacy?.gstin || null,
+        regNo: pharmacy?.regNo || null,
+      },
+      distributor: {
+        name: distObj.name,
+        whatsappNumber: distObj.whatsappNumber || null,
+        email: distObj.email || null,
+        address: distObj.address || null,
+      },
+      items: poItems,
+      totalQty,
+      estimatedTotal,
+    };
+  };
+
+  const handleSavePoPdf = async () => {
+    const itemsToOrder = filteredShortage.filter(m => selectedIds.size === 0 || selectedIds.has(m.id));
+    if (itemsToOrder.length === 0) return;
+
+    const resolved = resolveSingleAgency(itemsToOrder);
+    if (!resolved.distributor) {
+      setPoNotice({ type: 'error', text: resolved.error || 'Please select a Wholesaler / Agency.' });
+      return;
+    }
+
+    setPoNotice(null);
+    const poData = buildLocalPoPrintData(itemsToOrder, resolved.distributor);
+    const pdfRes = await exportPurchaseOrderPdf(poData);
+    if (pdfRes.success) {
+      setPoNotice({
+        type: 'success',
+        text: `Saved Combined Purchase Order PDF (${itemsToOrder.length} items for ${resolved.distributor.name})${pdfRes.filePath ? `: ${pdfRes.filePath}` : ''}`,
+      });
+    } else if (pdfRes.error) {
+      setPoNotice({ type: 'error', text: pdfRes.error });
+    }
+  };
+
+  const handleSendWhatsApp = async () => {
+    const itemsToOrder = filteredShortage.filter(m => selectedIds.size === 0 || selectedIds.has(m.id));
+    if (itemsToOrder.length === 0) return;
+
+    const resolved = resolveSingleAgency(itemsToOrder);
+    if (!resolved.distributor) {
+      setPoNotice({ type: 'error', text: resolved.error || 'Please select a Wholesaler / Agency.' });
+      return;
+    }
+
+    const distObj = resolved.distributor;
+    setPoNotice(null);
+    setPoLoading(true);
+    try {
+      const poResult = await createPurchaseOrderBatch({
+        distributorId: distObj.id,
+        items: itemsToOrder.map(m => ({
+          medicineId: Number(m.id),
+          quantity: getOrderQty(m),
+        })),
+      });
+
+      sendPurchaseOrderWhatsApp({
+        distributorName: distObj.name,
+        distributorPhone: distObj.whatsappNumber,
+        pharmacyName: poResult.purchaseOrder.pharmacy.name || pharmacyName,
+        poNumber: poResult.purchaseOrder.poNumber,
+        totalItems: poResult.purchaseOrder.items.length,
+        totalQty: poResult.purchaseOrder.totalQty,
+        estimatedTotal: poResult.purchaseOrder.estimatedTotal,
+        pdfUrl: poResult.pdfUrl,
+        topItemNames: poResult.purchaseOrder.items.map(i => i.name),
+      });
+
+      setPoNotice({
+        type: 'success',
+        text: `Purchase Order ${poResult.purchaseOrder.poNumber} (${poResult.purchaseOrder.items.length} medicines, ${poResult.purchaseOrder.totalQty} units) sent to ${distObj.name} & marked Ordered.`,
+        pdfUrl: poResult.pdfUrl,
+      });
+      setSelectedIds(new Set());
+      onOrderPlaced?.();
+    } catch (err: any) {
+      const fallbackMsg = generateWhatsAppMessage();
+      if (fallbackMsg) {
+        navigator.clipboard?.writeText(fallbackMsg).catch(() => {});
+        setCopiedToast(true);
+        setTimeout(() => setCopiedToast(false), 3500);
+      }
+      setPoNotice({
+        type: 'error',
+        text: err?.message || 'Could not generate online Purchase Order PDF. Text order copied as backup.',
+      });
+    } finally {
+      setPoLoading(false);
     }
   };
 
@@ -349,15 +505,53 @@ export default function ShortageBookModule({
           </button>
 
           <button
-            onClick={handleSendWhatsApp}
-            disabled={filteredShortage.length === 0}
+            onClick={() => void handleSavePoPdf()}
+            disabled={filteredShortage.length === 0 || poLoading}
+            className="px-3.5 py-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+            title="Save Combined Agency Purchase Order as A4 PDF"
+          >
+            <PoFileDownIcon className="w-3.5 h-3.5" /> Save PO PDF
+          </button>
+
+          <button
+            onClick={() => void handleSendWhatsApp()}
+            disabled={filteredShortage.length === 0 || poLoading}
             className="px-4 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-sm shadow-emerald-600/30 transition-all cursor-pointer disabled:opacity-50"
           >
             <MessageCircle className="w-4 h-4" />
-            <span>Order via WhatsApp ({selectedIds.size > 0 ? selectedIds.size : filteredShortage.length})</span>
+            <span>
+              {poLoading
+                ? 'Creating PO...'
+                : `Send PO PDF (${selectedIds.size > 0 ? selectedIds.size : filteredShortage.length})`}
+            </span>
           </button>
         </div>
       </div>
+
+      {/* Purchase Order Feedback Banner */}
+      {poNotice && (
+        <div
+          className={`p-3 rounded-xl flex flex-wrap items-center justify-between gap-2 text-xs font-bold border ${
+            poNotice.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : 'bg-amber-50 border-amber-200 text-amber-800'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <Check className="w-4 h-4 flex-shrink-0" />
+            <span>{poNotice.text}</span>
+          </div>
+          {poNotice.pdfUrl && (
+            <button
+              type="button"
+              onClick={() => openExternalLink(poNotice.pdfUrl!)}
+              className="px-2.5 py-1 rounded-lg bg-white border border-emerald-300 text-emerald-700 hover:bg-emerald-100 text-[11px] font-bold"
+            >
+              Open PO PDF Link
+            </button>
+          )}
+        </div>
+      )}
 
       {/* Copy Toast Feedback */}
       {copiedToast && (
@@ -407,7 +601,7 @@ export default function ShortageBookModule({
                   const orderQty = getOrderQty(m);
                   const isSelected = selectedIds.has(m.id);
                   const isZero = stock <= 0;
-                  const unitCost = m.purchasePrice || (m.sellingPrice * 0.75);
+                  const unitCost = Number(m.purchasePrice || 0) || (Number(m.sellingPrice || 0) * 0.75);
                   const lineCost = unitCost * orderQty;
 
                   return (
@@ -436,7 +630,15 @@ export default function ShortageBookModule({
                             </span>
                           )}
                         </div>
-                        <div className="text-[11px] text-slate-400 mt-0.5">{m.manufacturer || 'Generic'}</div>
+                        <div className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-1.5 flex-wrap">
+                          <span>{m.manufacturer || 'Generic'}</span>
+                          {(m.distributorName || (m.preferredDistributorId && distributors.find(d => d.id === m.preferredDistributorId)?.name)) && (
+                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 font-semibold text-[10px]">
+                              <Building2 className="w-2.5 h-2.5 shrink-0" />
+                              {m.distributorName || distributors.find(d => d.id === m.preferredDistributorId)?.name}
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3.5 px-4 text-slate-600 max-w-[200px] truncate" title={m.genericName}>
                         {m.genericName || '-'}

@@ -250,6 +250,70 @@ export const receiveMedicineOrder = async (
   return result.data;
 };
 
+export interface PurchaseOrderPdfItem {
+  medicineId: number;
+  name: string;
+  genericName?: string | null;
+  strength?: string | null;
+  manufacturer?: string | null;
+  packSize?: string | null;
+  hsnCode?: string | null;
+  orderQty: number;
+  estRate?: number | null;
+  estAmount?: number | null;
+}
+
+export interface PurchaseOrderData {
+  id?: number;
+  poNumber: string;
+  orderDate: string;
+  status: string;
+  pharmacy: {
+    id?: number;
+    name: string;
+    address?: string | null;
+    phone?: string | null;
+    gstin?: string | null;
+    regNo?: string | null;
+  };
+  distributor: {
+    id?: number;
+    name: string;
+    whatsappNumber?: string | null;
+    email?: string | null;
+    address?: string | null;
+  };
+  items: PurchaseOrderPdfItem[];
+  totalQty: number;
+  estimatedTotal: number;
+  notes?: string | null;
+}
+
+export interface CreatePurchaseOrderResponse {
+  purchaseOrder: PurchaseOrderData;
+  updatedMedicines: any[];
+  pdfToken: string;
+  pdfUrl: string;
+}
+
+export const createPurchaseOrderBatch = async (payload: {
+  distributorId?: number | null;
+  notes?: string | null;
+  items: Array<{ medicineId: number; quantity: number }>;
+}): Promise<CreatePurchaseOrderResponse> => {
+  const response = await apiFetch(`${API_BASE_URL}/medicines/purchase-orders`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.message || errorData.error || 'Failed to create Purchase Order');
+  }
+  const result = await response.json();
+  return result.data;
+};
+
 export interface ScannedMedicineBoxData {
   medicine_name?: string | null;
   generic_name?: string | null;

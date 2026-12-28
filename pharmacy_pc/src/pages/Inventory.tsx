@@ -18,15 +18,17 @@ import {
   BookOpen,
   Tag,
   CheckCircle2,
-  X
+  X,
+  Building2
 } from 'lucide-react';
-import { fetchMedicines, createMedicine, updateMedicine, deleteMedicine, generateMissingBarcodes, lookupMedicineByBarcode, placeMedicineOrder, receiveMedicineOrder } from '../services/medicineService';
+import { fetchMedicines, createMedicine, updateMedicine, deleteMedicine, generateMissingBarcodes, lookupMedicineByBarcode, placeMedicineOrder, receiveMedicineOrder, createPurchaseOrderBatch, assignMedicineDistributor } from '../services/medicineService';
 import { fetchDistributors, Distributor } from '../services/distributorService';
 import { PharmacyService, PharmacyProfile, DashboardOutletContext } from '../services/pharmacyService';
 import { Medicine } from '../types/medicine';
 import MedicineForm from '../components/medicines/MedicineForm';
 import { AudioAlert } from '../utils/audioAlertService';
-import { openExternalLink } from '../utils/whatsappUtils';
+import { openExternalLink, sendPurchaseOrderWhatsApp } from '../utils/whatsappUtils';
+import { exportPurchaseOrderPdf, PurchaseOrderPrintData } from '../utils/printUtils';
 import { getPharmacyId } from '../config/development';
 import ExpiryReturnModule from '../components/inventory/ExpiryReturnModule';
 import DistributorCsvImport from '../components/inventory/DistributorCsvImport';
@@ -55,6 +57,8 @@ export default function Inventory() {
   const [selectedMedicine, setSelectedMedicine] = useState<Medicine | null>(null);
   const [viewBatchesMed, setViewBatchesMed] = useState<Medicine | null>(null);
   const [autoOrderConfirmMed, setAutoOrderConfirmMed] = useState<Medicine | null>(null);
+  const [extraOrderItems, setExtraOrderItems] = useState<Record<string, { selected: boolean; qty: number }>>({});
+  const [savingPoPdf, setSavingPoPdf] = useState(false);
   const [deleteConfirmMed, setDeleteConfirmMed] = useState<Medicine | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -62,6 +66,8 @@ export default function Inventory() {
   const [initializingBatches, setInitializingBatches] = useState(false);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [statusFilter, setStatusFilter] = useState<'ALL' | 'LOW_STOCK' | 'OUT_OF_STOCK'>('ALL');
+  const [agencyFilter, setAgencyFilter] = useState<string>('ALL');
+  const [assigningAgencyMedId, setAssigningAgencyMedId] = useState<string | null>(null);
   const [selectedDistributorId, setSelectedDistributorId] = useState<number | ''>('');
   const [orderQtyInput, setOrderQtyInput] = useState<number>(10);
   const [placingOrder, setPlacingOrder] = useState(false);
@@ -251,60 +257,200 @@ export default function Inventory() {
     }
   };
 
+  const otherSameAgencyLowStock = useMemo(() => {
+    if (!autoOrderConfirmMed || selectedDistributorId === '') return [];
+    const targetDistId = Number(selectedDistributorId);
+    if (!targetDistId) return [];
+    return medicines.filter(m => {
+      if (m.id === autoOrderConfirmMed.id) return false;
+      if (m.pendingOrderQty && m.pendingOrderQty > 0) return false;
+      if ((m.currentStock || 0) > (m.minimumStock || 10)) return false;
+      return Number(m.preferredDistributorId || 0) === targetDistId;
+    });
+  }, [autoOrderConfirmMed, selectedDistributorId, medicines]);
+
   const openAutoOrderModal = (item: Medicine) => {
     const suggested = Math.max(10, (item.minimumStock || 10) * 2 - (item.currentStock || 0));
     setAutoOrderConfirmMed(item);
     setOrderQtyInput(suggested);
     setSelectedDistributorId(item.preferredDistributorId || '');
+    setExtraOrderItems({});
     setDistributorDropdownOpen(false);
+  };
+
+  const getCombinedOrderList = (): Array<{ medicine: Medicine; qty: number }> => {
+    if (!autoOrderConfirmMed) return [];
+    const primaryQty = Math.max(1, Math.floor(Number(orderQtyInput || 0)));
+    const list: Array<{ medicine: Medicine; qty: number }> = [
+      { medicine: autoOrderConfirmMed, qty: primaryQty },
+    ];
+    for (const m of otherSameAgencyLowStock) {
+      const entry = extraOrderItems[m.id];
+      if (entry?.selected) {
+        list.push({
+          medicine: m,
+          qty: Math.max(1, Math.floor(Number(entry.qty || 1))),
+        });
+      }
+    }
+    return list;
+  };
+
+  const handleSaveAutoOrderPoPdf = async () => {
+    if (!autoOrderConfirmMed) return;
+    const combinedItems = getCombinedOrderList();
+    if (combinedItems.length === 0) return;
+    const dist = selectedDistributorId !== '' ? distributors.find(d => d.id === Number(selectedDistributorId)) : undefined;
+    const poItems = combinedItems.map(({ medicine: m, qty }) => {
+      const rateNum = Number(m.purchasePrice || 0);
+      const estRate = rateNum > 0 ? Number(rateNum.toFixed(2)) : null;
+      const estAmount = estRate ? Number((estRate * qty).toFixed(2)) : null;
+      return {
+        medicineId: Number(m.id),
+        name: m.name,
+        genericName: m.genericName || null,
+        strength: m.strength || null,
+        manufacturer: m.manufacturer || null,
+        packSize: m.packSize || null,
+        hsnCode: m.hsnCode || null,
+        orderQty: qty,
+        estRate,
+        estAmount,
+      };
+    });
+    const totalQty = poItems.reduce((s, it) => s + it.orderQty, 0);
+    const estimatedTotal = Number(poItems.reduce((s, it) => s + Number(it.estAmount || 0), 0).toFixed(2));
+    const ymd = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const poData: PurchaseOrderPrintData = {
+      poNumber: `PO-${ymd}-DRAFT`,
+      orderDate: new Date().toISOString(),
+      status: 'ORDERED',
+      pharmacy: {
+        name: pharmacy?.name || 'Pharmacy Store',
+        address: pharmacy?.address || null,
+        phone: pharmacy?.phone || null,
+        gstin: pharmacy?.gstin || null,
+        regNo: pharmacy?.regNo || null,
+      },
+      distributor: {
+        name: dist?.name || autoOrderConfirmMed.distributorName || 'Distributor / Agency',
+        whatsappNumber: dist?.whatsappNumber || null,
+        email: dist?.email || null,
+        address: dist?.address || null,
+      },
+      items: poItems,
+      totalQty,
+      estimatedTotal,
+    };
+    try {
+      setSavingPoPdf(true);
+      const res = await exportPurchaseOrderPdf(poData);
+      if (res.success) {
+        setInventoryNotice({
+          type: 'success',
+          text: `Saved Purchase Order PDF (${combinedItems.length} medicine(s))${res.filePath ? `: ${res.filePath}` : ''}`,
+        });
+      } else if (res.error) {
+        setInventoryNotice({ type: 'error', text: res.error });
+      }
+    } finally {
+      setSavingPoPdf(false);
+    }
   };
 
   const handleAutoOrder = async () => {
     if (!autoOrderConfirmMed) return;
-    const orderQuantity = Math.max(1, Math.floor(Number(orderQtyInput || 0)));
+    const combinedItems = getCombinedOrderList();
+    if (combinedItems.length === 0) return;
     const dist = selectedDistributorId !== '' ? distributors.find(d => d.id === Number(selectedDistributorId)) : undefined;
-
-    if (dist) {
-      const pharmacyDetails = pharmacy ? `\n\nFrom:\n${pharmacy.name}\n${pharmacy.address}` : '';
-      if (dist.whatsappNumber) {
-        const cleanDigits = dist.whatsappNumber.replace(/\D/g, '');
-        const fullPhone = cleanDigits.length === 10 ? `91${cleanDigits}` : cleanDigits;
-        const message = `Hello ${dist.name},\n\nWe need to order ${orderQuantity} units of ${autoOrderConfirmMed.name} ${autoOrderConfirmMed.strength || ''}. Please arrange this at your earliest convenience.${pharmacyDetails}`;
-        openExternalLink(`https://api.whatsapp.com/send?phone=${fullPhone}&text=${encodeURIComponent(message)}`);
-      } else if (dist.email) {
-        const subject = encodeURIComponent(`Order Request: ${autoOrderConfirmMed.name}`);
-        const body = encodeURIComponent(`Hello ${dist.name},\n\nWe need to order ${orderQuantity} units of ${autoOrderConfirmMed.name} ${autoOrderConfirmMed.strength || ''}.\n\nPlease arrange this at your earliest convenience.${pharmacyDetails}\n\nThank you.`);
-        openExternalLink(`mailto:${dist.email}?subject=${subject}&body=${body}`);
-      } else {
-        setInventoryNotice({ type: 'error', text: `${dist.name} does not have a WhatsApp number or Email set — order marked pending locally.` });
-      }
-    }
 
     try {
       setPlacingOrder(true);
-      await placeMedicineOrder(autoOrderConfirmMed.id, {
-        quantity: orderQuantity,
-        distributorId: dist ? dist.id : null,
-      });
-      setMedicines(prev =>
-        prev.map(m =>
-          m.id === autoOrderConfirmMed.id
-            ? {
-                ...m,
-                pendingOrderQty: orderQuantity,
-                pendingOrderDistributorId: dist ? dist.id : null,
-                pendingOrderDistributorName: dist ? dist.name : m.distributorName || null,
-                preferredDistributorId: m.preferredDistributorId || (dist ? dist.id : null),
-              }
-            : m
-        )
-      );
-      setInventoryNotice({
-        type: 'success',
-        text: `Order for ${orderQuantity} units of ${autoOrderConfirmMed.name} marked Pending Delivery (stock remains unchanged until received).`,
-      });
+      if (dist) {
+        const poResult = await createPurchaseOrderBatch({
+          distributorId: dist.id,
+          items: combinedItems.map(ci => ({
+            medicineId: Number(ci.medicine.id),
+            quantity: ci.qty,
+          })),
+        });
+
+        const qtyById = new Map<string, number>(combinedItems.map(ci => [ci.medicine.id, ci.qty]));
+        setMedicines(prev =>
+          prev.map(m => {
+            const ordQty = qtyById.get(m.id);
+            if (!ordQty) return m;
+            return {
+              ...m,
+              pendingOrderQty: ordQty,
+              pendingOrderDistributorId: dist.id,
+              pendingOrderDistributorName: dist.name,
+              preferredDistributorId: m.preferredDistributorId || dist.id,
+            };
+          }),
+        );
+
+        if (dist.whatsappNumber) {
+          sendPurchaseOrderWhatsApp({
+            distributorName: dist.name,
+            distributorPhone: dist.whatsappNumber,
+            pharmacyName: poResult.purchaseOrder.pharmacy.name || pharmacy?.name || 'Pharmacy Store',
+            poNumber: poResult.purchaseOrder.poNumber,
+            totalItems: poResult.purchaseOrder.items.length,
+            totalQty: poResult.purchaseOrder.totalQty,
+            estimatedTotal: poResult.purchaseOrder.estimatedTotal,
+            pdfUrl: poResult.pdfUrl,
+            topItemNames: poResult.purchaseOrder.items.map(i => i.name),
+          });
+          setInventoryNotice({
+            type: 'success',
+            text: `PO ${poResult.purchaseOrder.poNumber} (${combinedItems.length} item(s), ${poResult.purchaseOrder.totalQty} units) sent to ${dist.name} via WhatsApp PDF & marked Pending Delivery (stock remains unchanged until received).`,
+          });
+        } else if (dist.email) {
+          const subject = encodeURIComponent(`Purchase Order ${poResult.purchaseOrder.poNumber} - ${poResult.purchaseOrder.pharmacy.name}`);
+          const body = encodeURIComponent(
+            `Hello ${dist.name},\n\nPlease find our Purchase Order ${poResult.purchaseOrder.poNumber} for ${poResult.purchaseOrder.items.length} medicine(s) (${poResult.purchaseOrder.totalQty} units).\n\nDownload PO PDF: ${poResult.pdfUrl}\n\nThank you.`,
+          );
+          openExternalLink(`mailto:${dist.email}?subject=${subject}&body=${body}`);
+          setInventoryNotice({
+            type: 'success',
+            text: `PO ${poResult.purchaseOrder.poNumber} (${combinedItems.length} item(s)) prepared for Email & marked Pending Delivery (stock remains unchanged until received).`,
+          });
+        } else {
+          setInventoryNotice({
+            type: 'success',
+            text: `PO ${poResult.purchaseOrder.poNumber} saved (${combinedItems.length} item(s)) & marked Pending Delivery — ${dist.name} has no WhatsApp/Email set.`,
+          });
+        }
+      } else {
+        for (const ci of combinedItems) {
+          await placeMedicineOrder(ci.medicine.id, {
+            quantity: ci.qty,
+            distributorId: null,
+          });
+        }
+        const qtyById = new Map<string, number>(combinedItems.map(ci => [ci.medicine.id, ci.qty]));
+        setMedicines(prev =>
+          prev.map(m => {
+            const ordQty = qtyById.get(m.id);
+            if (!ordQty) return m;
+            return {
+              ...m,
+              pendingOrderQty: ordQty,
+              pendingOrderDistributorId: null,
+              pendingOrderDistributorName: m.distributorName || null,
+            };
+          }),
+        );
+        setInventoryNotice({
+          type: 'success',
+          text: `Order for ${combinedItems[0].qty} units of ${autoOrderConfirmMed.name} marked Pending Delivery (stock remains unchanged until received).`,
+        });
+      }
+
       setAutoOrderConfirmMed(null);
       setSelectedDistributorId('');
+      setExtraOrderItems({});
     } catch (err: any) {
       setInventoryNotice({ type: 'error', text: err.message || 'Failed to record restock order' });
     } finally {
@@ -360,6 +506,51 @@ export default function Inventory() {
     }
   };
 
+  const handleQuickAssignDistributor = async (item: Medicine, nextDistIdStr: string) => {
+    const nextDistId = nextDistIdStr ? Number(nextDistIdStr) : null;
+    const distObj = nextDistId ? distributors.find(d => d.id === nextDistId) : undefined;
+    try {
+      setAssigningAgencyMedId(item.id);
+      await assignMedicineDistributor({
+        medicineId: Number(item.id),
+        medicineName: item.name,
+        distributorId: nextDistId,
+      });
+      setMedicines(prev =>
+        prev.map(m =>
+          m.id === item.id
+            ? {
+                ...m,
+                preferredDistributorId: nextDistId,
+                distributorName: distObj ? distObj.name : null,
+              }
+            : m,
+        ),
+      );
+      setInventoryNotice({
+        type: 'success',
+        text: distObj
+          ? `Assigned "${item.name}" to ${distObj.name}.`
+          : `Cleared distributor assignment for "${item.name}".`,
+      });
+    } catch (err: any) {
+      setInventoryNotice({ type: 'error', text: err?.message || 'Failed to update distributor' });
+    } finally {
+      setAssigningAgencyMedId(null);
+    }
+  };
+
+  const agencyFilterOptions = useMemo(() => {
+    const names = new Set<string>();
+    distributors.forEach(d => {
+      if (d.name?.trim()) names.add(d.name.trim());
+    });
+    medicines.forEach(m => {
+      if (m.distributorName?.trim()) names.add(m.distributorName.trim());
+    });
+    return Array.from(names).sort((a, b) => a.localeCompare(b));
+  }, [distributors, medicines]);
+
   const filteredMedicines = useMemo(() => {
     const q = deferredSearchTerm.trim().toLowerCase();
     return medicines.filter(m => {
@@ -367,7 +558,8 @@ export default function Inventory() {
         m.name.toLowerCase().includes(q) ||
         (m.category || '').toLowerCase().includes(q) ||
         (m.sku || '').toLowerCase().includes(q) ||
-        (m.barcode || '').toLowerCase().includes(q);
+        (m.barcode || '').toLowerCase().includes(q) ||
+        (m.distributorName || '').toLowerCase().includes(q);
 
       const isLowStock = m.currentStock > 0 && m.currentStock <= m.minimumStock;
       const isOutOfStock = m.currentStock === 0;
@@ -376,13 +568,20 @@ export default function Inventory() {
       if (statusFilter === 'LOW_STOCK') matchesFilter = isLowStock;
       else if (statusFilter === 'OUT_OF_STOCK') matchesFilter = isOutOfStock;
 
-      return matchesSearch && matchesFilter;
+      let matchesAgency = true;
+      if (agencyFilter === 'UNASSIGNED') {
+        matchesAgency = !m.distributorName || !m.distributorName.trim();
+      } else if (agencyFilter !== 'ALL') {
+        matchesAgency = (m.distributorName || '').trim().toLowerCase() === agencyFilter.toLowerCase();
+      }
+
+      return matchesSearch && matchesFilter && matchesAgency;
     });
-  }, [medicines, deferredSearchTerm, statusFilter]);
+  }, [medicines, deferredSearchTerm, statusFilter, agencyFilter]);
 
   useEffect(() => {
     setMedPage(1);
-  }, [deferredSearchTerm, statusFilter]);
+  }, [deferredSearchTerm, statusFilter, agencyFilter]);
 
   const paginatedMedicines = useMemo(() => {
     const start = (medPage - 1) * MED_PAGE_SIZE;
@@ -584,7 +783,9 @@ export default function Inventory() {
         <ShortageBookModule 
           medicines={medicines} 
           distributors={distributors} 
-          pharmacyName={pharmacy?.name} 
+          pharmacyName={pharmacy?.name}
+          pharmacy={pharmacy}
+          onOrderPlaced={() => { void loadInitialData(); }}
         />
       ) : activeInventoryTab === 'CSV_IMPORT' ? (
         <DistributorCsvImport
@@ -677,19 +878,36 @@ export default function Inventory() {
         
         {/* Table Header/Toolbar */}
         <div className="p-4 border-b border-slate-100 flex flex-col sm:flex-row justify-between gap-4 bg-slate-50/50">
-          <div className="relative max-w-md w-full">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-            <input 
-              type="text" 
-              placeholder="Search by medicine name, batch, or category..." 
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-pharmacy-500 focus:border-transparent transition-all shadow-sm"
-            />
+          <div className="flex flex-col sm:flex-row gap-3 flex-1">
+            <div className="relative max-w-md w-full">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+              <input 
+                type="text" 
+                placeholder="Search by medicine, batch, category, or agency..." 
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-pharmacy-500 focus:border-transparent transition-all shadow-sm"
+              />
+            </div>
+            <div className="relative min-w-[200px]">
+              <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                value={agencyFilter}
+                onChange={(e) => setAgencyFilter(e.target.value)}
+                aria-label="Filter by Distributor or Agency"
+                className="w-full pl-9 pr-4 py-2 bg-white border border-slate-200 rounded-lg text-xs font-semibold text-slate-700 focus:outline-none focus:ring-2 focus:ring-pharmacy-500 shadow-sm"
+              >
+                <option value="ALL">All Distributors / Agencies</option>
+                {agencyFilterOptions.map(name => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+                <option value="UNASSIGNED">Unassigned Agency</option>
+              </select>
+            </div>
           </div>
-          <div className="flex gap-2">
+          <div className="flex gap-2 items-center">
             {lowStockCount > 0 && (
-              <span className="inline-flex items-center px-3 py-1 bg-red-50 text-red-700 rounded-full text-xs font-semibold border border-red-100">
+              <span className="inline-flex items-center px-3 py-1 bg-red-50 text-red-700 rounded-full text-xs font-semibold border border-red-100 whitespace-nowrap">
                 Needs Attention ({lowStockCount})
               </span>
             )}
@@ -712,6 +930,7 @@ export default function Inventory() {
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500 font-bold">
                   <th className="px-6 py-4">Medicine Info</th>
+                  <th className="px-4 py-4 whitespace-nowrap">Distributor / Agency</th>
                   <th className="px-6 py-4">Stock Level</th>
                   <th className="px-6 py-4">Batches</th>
                   <th className="px-6 py-4">Smart Suggestion</th>
@@ -788,6 +1007,37 @@ export default function Inventory() {
                             </div>
                           </div>
                         </div>
+                      </td>
+                      <td className="px-4 py-4">
+                        {distributors.length > 0 ? (
+                          <select
+                            value={item.preferredDistributorId ? String(item.preferredDistributorId) : ''}
+                            disabled={assigningAgencyMedId === item.id}
+                            onChange={(e) => void handleQuickAssignDistributor(item, e.target.value)}
+                            title={item.distributorName ? `Supplied by ${item.distributorName}` : 'Assign Distributor / Agency'}
+                            className={`max-w-[195px] text-xs font-semibold rounded-lg px-2.5 py-1.5 border focus:outline-none focus:ring-2 focus:ring-emerald-500 transition-colors cursor-pointer disabled:opacity-50 ${
+                              item.distributorName || item.preferredDistributorId
+                                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                : 'bg-slate-50 border-dashed border-slate-300 text-slate-500'
+                            }`}
+                          >
+                            <option value="">
+                              {item.distributorName && !item.preferredDistributorId ? item.distributorName : 'Assign Agency...'}
+                            </option>
+                            {distributors.map(d => (
+                              <option key={d.id} value={d.id}>
+                                {d.name}
+                              </option>
+                            ))}
+                          </select>
+                        ) : item.distributorName ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 text-xs font-semibold whitespace-nowrap">
+                            <Building2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                            <span>{item.distributorName}</span>
+                          </span>
+                        ) : (
+                          <span className="text-xs text-slate-400 italic">Not assigned</span>
+                        )}
                       </td>
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-2">
@@ -996,24 +1246,111 @@ export default function Inventory() {
                 </div>
               )}
               
-              <p className="text-xs text-slate-500 text-center mb-6">
-                This sends your restock order to the agency and marks the item as <b>Pending Delivery</b>. Counter stock increases only after delivery arrives.
+              {otherSameAgencyLowStock.length > 0 && (
+                <div className="mb-5 border border-emerald-200 bg-emerald-50/40 rounded-xl p-3">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-extrabold text-emerald-900">
+                      Combine Low-Stock Items from Same Agency ({otherSameAgencyLowStock.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const allChecked = otherSameAgencyLowStock.every(m => extraOrderItems[m.id]?.selected);
+                        if (allChecked) {
+                          setExtraOrderItems({});
+                        } else {
+                          const next: Record<string, { selected: boolean; qty: number }> = {};
+                          otherSameAgencyLowStock.forEach(m => {
+                            const sugg = Math.max(10, (m.minimumStock || 10) * 2 - (m.currentStock || 0));
+                            next[m.id] = { selected: true, qty: extraOrderItems[m.id]?.qty || sugg };
+                          });
+                          setExtraOrderItems(next);
+                        }
+                      }}
+                      className="text-[11px] font-bold text-emerald-700 hover:text-emerald-900 underline"
+                    >
+                      {otherSameAgencyLowStock.every(m => extraOrderItems[m.id]?.selected) ? 'Clear All' : 'Select All'}
+                    </button>
+                  </div>
+                  <div className="max-h-36 overflow-y-auto space-y-1.5 pr-1">
+                    {otherSameAgencyLowStock.map(m => {
+                      const defaultQty = Math.max(10, (m.minimumStock || 10) * 2 - (m.currentStock || 0));
+                      const state = extraOrderItems[m.id] || { selected: false, qty: defaultQty };
+                      return (
+                        <div
+                          key={m.id}
+                          className={`flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-xs ${
+                            state.selected ? 'bg-white border-emerald-300' : 'bg-white/60 border-slate-200'
+                          }`}
+                        >
+                          <label className="flex items-center gap-2 cursor-pointer flex-1 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={state.selected}
+                              onChange={(e) => {
+                                const checked = e.target.checked;
+                                setExtraOrderItems(prev => ({
+                                  ...prev,
+                                  [m.id]: { selected: checked, qty: prev[m.id]?.qty || defaultQty },
+                                }));
+                              }}
+                              className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                            />
+                            <span className="truncate font-semibold text-slate-800">{m.name}</span>
+                            <span className="text-[10px] text-rose-600 font-bold whitespace-nowrap">({m.currentStock || 0})</span>
+                          </label>
+                          <input
+                            type="number"
+                            min="1"
+                            value={state.qty}
+                            onChange={(e) => {
+                              const val = Math.max(1, parseInt(e.target.value, 10) || 1);
+                              setExtraOrderItems(prev => ({
+                                ...prev,
+                                [m.id]: { selected: true, qty: val },
+                              }));
+                            }}
+                            className="w-16 px-2 py-0.5 border border-slate-300 rounded text-right font-bold text-emerald-700 bg-white text-xs"
+                          />
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <p className="text-xs text-slate-500 text-center mb-5">
+                This generates a formal Purchase Order PDF for the agency and marks selected items as <b>Pending Delivery</b>. Counter stock increases only after delivery arrives.
               </p>
 
-              <div className="flex gap-3">
+              <div className="flex gap-2.5">
                 <button 
+                  type="button"
                   onClick={() => setAutoOrderConfirmMed(null)}
-                  disabled={placingOrder}
-                  className="flex-1 px-4 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg font-medium hover:bg-slate-50 transition-colors"
+                  disabled={placingOrder || savingPoPdf}
+                  className="px-3.5 py-2 bg-white border border-slate-200 text-slate-700 rounded-lg text-sm font-medium hover:bg-slate-50 transition-colors"
                 >
                   Cancel
                 </button>
-                <button 
-                  onClick={handleAutoOrder}
-                  disabled={placingOrder}
-                  className="flex-1 px-4 py-2 bg-pharmacy-600 text-white rounded-lg font-medium hover:bg-pharmacy-700 transition-colors shadow-sm disabled:opacity-60"
+                <button
+                  type="button"
+                  onClick={() => void handleSaveAutoOrderPoPdf()}
+                  disabled={placingOrder || savingPoPdf}
+                  className="px-3.5 py-2 bg-indigo-50 border border-indigo-200 text-indigo-700 rounded-lg text-sm font-semibold hover:bg-indigo-100 transition-colors disabled:opacity-60 whitespace-nowrap"
                 >
-                  {placingOrder ? 'Sending...' : 'Confirm Order'}
+                  {savingPoPdf ? 'Saving...' : 'Save PO PDF'}
+                </button>
+                <button 
+                  type="button"
+                  onClick={() => void handleAutoOrder()}
+                  disabled={placingOrder || savingPoPdf}
+                  className="flex-1 px-4 py-2 bg-pharmacy-600 text-white rounded-lg text-sm font-semibold hover:bg-pharmacy-700 transition-colors shadow-sm disabled:opacity-60 whitespace-nowrap"
+                >
+                  {placingOrder
+                    ? 'Sending PO...'
+                    : selectedDistributorId !== ''
+                      ? `Send PO PDF (${1 + Object.values(extraOrderItems).filter(v => v.selected).length})`
+                      : 'Confirm Order'}
                 </button>
               </div>
             </div>

@@ -542,6 +542,248 @@ export const generateB2BPrintHTML = (
   `;
 };
 
+export interface PurchaseOrderPrintItem {
+  medicineId?: number;
+  name: string;
+  genericName?: string | null;
+  strength?: string | null;
+  manufacturer?: string | null;
+  packSize?: string | null;
+  hsnCode?: string | null;
+  orderQty: number;
+  estRate?: number | null;
+  estAmount?: number | null;
+}
+
+export interface PurchaseOrderPrintData {
+  poNumber: string;
+  orderDate: string;
+  status?: string;
+  pharmacy: {
+    name: string;
+    address?: string | null;
+    phone?: string | null;
+    gstin?: string | null;
+    regNo?: string | null;
+  };
+  distributor: {
+    name: string;
+    whatsappNumber?: string | null;
+    email?: string | null;
+    address?: string | null;
+  };
+  items: PurchaseOrderPrintItem[];
+  totalQty: number;
+  estimatedTotal: number;
+  notes?: string | null;
+}
+
+const escapePoHtml = (val: unknown): string =>
+  String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+
+export const generatePurchaseOrderPrintHTML = (po: PurchaseOrderPrintData, autoPrint = false): string => {
+  let pharmName = po.pharmacy?.name || 'Pharmacy Store';
+  let pharmAddr = po.pharmacy?.address || '';
+  let pharmPhone = po.pharmacy?.phone || '';
+  let pharmGstin = po.pharmacy?.gstin || '';
+  let pharmDl = po.pharmacy?.regNo || '';
+
+  try {
+    const raw = localStorage.getItem('pharmacy_profile_data');
+    if (raw) {
+      const profile = JSON.parse(raw);
+      if (!po.pharmacy?.name && profile?.name) pharmName = String(profile.name);
+      if (!pharmAddr && profile?.address) pharmAddr = String(profile.address);
+      if (!pharmPhone && profile?.phone) pharmPhone = String(profile.phone);
+      if (!pharmGstin && profile?.gstin) pharmGstin = String(profile.gstin);
+      if (!pharmDl && profile?.regNo) pharmDl = String(profile.regNo);
+    }
+  } catch {
+    // ignore storage read errors
+  }
+
+  const orderDateLabel = (() => {
+    const d = po.orderDate ? new Date(po.orderDate) : new Date();
+    if (Number.isNaN(d.getTime())) return String(po.orderDate || '');
+    return d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  })();
+
+  const metaParts = [
+    pharmPhone ? `Ph: ${escapePoHtml(pharmPhone)}` : '',
+    pharmGstin ? `GSTIN: ${escapePoHtml(pharmGstin)}` : '',
+    pharmDl ? `DL: ${escapePoHtml(pharmDl)}` : '',
+  ].filter(Boolean);
+
+  const rowsHtml = (po.items || [])
+    .map((item, idx) => {
+      const subLine = [item.genericName, item.strength].filter(Boolean).join(' • ');
+      const mfrPack = [item.manufacturer, item.packSize].filter(Boolean).join(' • ') || '-';
+      const rateNum = Number(item.estRate || 0);
+      const amtNum = Number(item.estAmount || (rateNum > 0 ? rateNum * item.orderQty : 0));
+      const rateTxt = rateNum > 0 ? `₹${rateNum.toFixed(2)}` : 'TBD';
+      const amtTxt = amtNum > 0 ? `₹${amtNum.toFixed(2)}` : 'TBD';
+      return `
+        <tr style="background:${idx % 2 === 1 ? '#f8fafc' : '#ffffff'};">
+          <td style="text-align:center;font-weight:700;color:#475569;">${String(idx + 1).padStart(2, '0')}</td>
+          <td>
+            <div style="font-weight:700;color:#0f172a;font-size:12.5px;">${escapePoHtml(item.name)}</div>
+            ${subLine ? `<div style="font-size:10.5px;color:#64748b;margin-top:2px;">${escapePoHtml(subLine)}</div>` : ''}
+          </td>
+          <td style="color:#475569;font-size:11.5px;">${escapePoHtml(mfrPack)}</td>
+          <td style="color:#475569;font-size:11.5px;">${escapePoHtml(item.hsnCode || '-')}</td>
+          <td style="text-align:right;font-weight:800;color:#047857;">${Number(item.orderQty || 0)} Units</td>
+          <td style="text-align:right;color:#334155;">${rateTxt}</td>
+          <td style="text-align:right;font-weight:700;color:#0f172a;">${amtTxt}</td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  return `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="UTF-8" />
+      <title>Purchase Order - ${escapePoHtml(po.poNumber)}</title>
+      <style>
+        @page { size: A4; margin: 12mm; }
+        body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; padding: 18px; color: #0f172a; background: #fff; }
+        .doc { max-width: 794px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 10px; overflow: hidden; }
+        .top-accent { height: 7px; background: linear-gradient(90deg, #059669, #0d9488); }
+        .inner { padding: 24px 28px; }
+        .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1.5px solid #e2e8f0; padding-bottom: 16px; margin-bottom: 18px; }
+        .badge { display: inline-block; padding: 5px 14px; background: #ecfdf5; border: 1px solid #a7f3d0; color: #047857; font-weight: 800; font-size: 13px; border-radius: 6px; letter-spacing: 0.5px; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 18px; }
+        .card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; }
+        .card-lbl { font-size: 10px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; margin-bottom: 5px; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 18px; }
+        th { background: #0f172a; color: #fff; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; padding: 9px 10px; text-align: left; }
+        td { border-bottom: 1px solid #e2e8f0; padding: 9px 10px; font-size: 12px; vertical-align: middle; }
+        .bottom-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; margin-top: 8px; }
+        .notes-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; font-size: 11px; color: #475569; line-height: 1.55; }
+        .summary-box { background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 12px 14px; }
+        .summary-row { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px; color: #1e293b; }
+        .summary-total { border-top: 1px solid #a7f3d0; padding-top: 8px; margin-top: 6px; font-size: 14px; font-weight: 800; color: #065f46; display: flex; justify-content: space-between; }
+        .footer { margin-top: 28px; padding-top: 12px; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: flex-end; font-size: 11px; color: #64748b; }
+        @media print { body { padding: 0; } .doc { border: none; border-radius: 0; } }
+      </style>
+    </head>
+    <body>
+      <div class="doc">
+        <div class="top-accent"></div>
+        <div class="inner">
+          <div class="header">
+            <div>
+              <h1 style="margin:0 0 4px 0;font-size:20px;color:#0f172a;">${escapePoHtml(pharmName)}</h1>
+              ${pharmAddr ? `<div style="font-size:11.5px;color:#475569;max-width:340px;">${escapePoHtml(pharmAddr)}</div>` : ''}
+              ${metaParts.length > 0 ? `<div style="font-size:11px;color:#64748b;margin-top:4px;">${metaParts.join(' &nbsp;|&nbsp; ')}</div>` : ''}
+            </div>
+            <div style="text-align:right;">
+              <div class="badge">PURCHASE ORDER</div>
+              <div style="font-weight:800;font-size:13px;color:#0f172a;margin-top:8px;">PO #${escapePoHtml(po.poNumber)}</div>
+              <div style="font-size:11px;color:#475569;margin-top:2px;">Date: ${escapePoHtml(orderDateLabel)} &nbsp;|&nbsp; Items: ${po.items.length}</div>
+              <div style="font-size:10px;font-weight:700;color:#d97706;margin-top:3px;">STATUS: ORDERED • PENDING DISPATCH</div>
+            </div>
+          </div>
+
+          <div class="grid">
+            <div class="card">
+              <div class="card-lbl" style="color:#047857;">TO WHOLESALER / AGENCY</div>
+              <div style="font-weight:800;font-size:13.5px;color:#0f172a;">${escapePoHtml(po.distributor?.name || 'Distributor')}</div>
+              ${po.distributor?.whatsappNumber ? `<div style="font-size:11.5px;color:#475569;margin-top:3px;">WhatsApp / Ph: ${escapePoHtml(po.distributor.whatsappNumber)}</div>` : ''}
+              ${po.distributor?.address ? `<div style="font-size:11px;color:#64748b;margin-top:2px;">${escapePoHtml(po.distributor.address)}</div>` : ''}
+              ${!po.distributor?.address && po.distributor?.email ? `<div style="font-size:11px;color:#64748b;margin-top:2px;">Email: ${escapePoHtml(po.distributor.email)}</div>` : ''}
+            </div>
+            <div class="card">
+              <div class="card-lbl" style="color:#334155;">DELIVER &amp; BILL TO</div>
+              <div style="font-weight:800;font-size:13.5px;color:#0f172a;">${escapePoHtml(pharmName)}</div>
+              ${pharmAddr ? `<div style="font-size:11.5px;color:#475569;margin-top:3px;">${escapePoHtml(pharmAddr)}</div>` : ''}
+              ${metaParts.length > 0 ? `<div style="font-size:11px;color:#64748b;margin-top:2px;">${metaParts.slice(0, 2).join(' &nbsp;|&nbsp; ')}</div>` : ''}
+            </div>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th style="width:36px;text-align:center;">Sr.</th>
+                <th>Medicine Name &amp; Composition</th>
+                <th>Mfr / Pack</th>
+                <th>HSN</th>
+                <th style="text-align:right;">Order Qty</th>
+                <th style="text-align:right;">Est. Rate</th>
+                <th style="text-align:right;">Est. Amt</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rowsHtml}
+            </tbody>
+          </table>
+
+          <div class="bottom-grid">
+            <div class="notes-box">
+              <div style="font-weight:800;color:#0f172a;font-size:11px;margin-bottom:4px;">DISPATCH INSTRUCTIONS</div>
+              <div>1. Please supply fresh batches with minimum 9-12 months expiry.</div>
+              <div>2. Include Batch No., Expiry Date, HSN &amp; GST breakup on invoice.</div>
+              <div>3. ${escapePoHtml(po.notes || 'Inform pharmacy prior to dispatch if any item is unavailable.')}</div>
+            </div>
+            <div class="summary-box">
+              <div class="summary-row"><span>Total Medicines:</span><strong>${po.items.length} Items</strong></div>
+              <div class="summary-row"><span>Total Qty Ordered:</span><strong style="color:#047857;">${po.totalQty} Units</strong></div>
+              <div class="summary-total"><span>Est. Order Value:</span><span>${po.estimatedTotal > 0 ? `₹${po.estimatedTotal.toFixed(2)}` : 'As Per Rate'}</span></div>
+            </div>
+          </div>
+
+          <div class="footer">
+            <div>Generated via DavaSetu Pharmacy POS • Official Purchase Order</div>
+            <div style="text-align:right;">
+              <div style="font-weight:700;color:#0f172a;">For ${escapePoHtml(pharmName)}</div>
+              <div>Authorized Signatory</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      ${autoPrint ? `<script>window.onload = () => { setTimeout(() => window.print(), 450); }</script>` : ''}
+    </body>
+    </html>
+  `;
+};
+
+export const exportPurchaseOrderPdf = async (
+  po: PurchaseOrderPrintData
+): Promise<{ success: boolean; filePath?: string; error?: string }> => {
+  const html = generatePurchaseOrderPrintHTML(po, false);
+  const safePo = String(po.poNumber || 'PO').replace(/[^a-zA-Z0-9_-]/g, '_');
+  const ipc = typeof window !== 'undefined' ? (window as any).ipcRenderer : undefined;
+
+  if (ipc && typeof ipc.invoke === 'function') {
+    try {
+      const res = await ipc.invoke('save-bill-pdf', {
+        html,
+        filename: `${safePo}.pdf`,
+        widthType: 'A4',
+      });
+      if (res?.success) {
+        return { success: true, filePath: res.filePath };
+      }
+    } catch (err: any) {
+      console.warn('Electron Save PO PDF error, using print fallback:', err);
+    }
+  }
+
+  const win = window.open('', '_blank', 'width=880,height=920');
+  if (!win) {
+    return { success: false, error: 'Please allow popups to save or print Purchase Order PDF.' };
+  }
+  win.document.open();
+  win.document.write(generatePurchaseOrderPrintHTML(po, true));
+  win.document.close();
+  return { success: true };
+};
+
 export const printBill = async (
   bill: Bill, 
   format: 'A4' | 'THERMAL' | 'THERMAL_80MM' | 'THERMAL_58MM' | 'B2B_A4' = 'THERMAL', 

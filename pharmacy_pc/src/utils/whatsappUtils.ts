@@ -154,3 +154,41 @@ export const sendDistributorReturnWhatsApp = (payload: DistributorReturnWhatsApp
     : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
   openExternalLink(url);
 };
+
+export const sendPurchaseOrderWhatsApp = (payload: {
+  distributorName: string;
+  distributorPhone?: string | null;
+  pharmacyName: string;
+  poNumber: string;
+  totalItems: number;
+  totalQty: number;
+  estimatedTotal?: number;
+  pdfUrl: string;
+  topItemNames?: string[];
+}): void => {
+  const phoneDigits = payload.distributorPhone ? sanitizeIndianPhoneNumber(payload.distributorPhone) : '';
+  const previewNames = (payload.topItemNames || []).filter(Boolean).slice(0, 3);
+  const itemsLine = previewNames.length > 0
+    ? `Medicines: ${previewNames.join(', ')}${payload.totalItems > previewNames.length ? ` (+${payload.totalItems - previewNames.length} more)` : ''}`
+    : null;
+
+  const msg = [
+    `Hello *${payload.distributorName}*,`,
+    `Please find our Official *Purchase Order (${payload.poNumber})* from *${payload.pharmacyName}*.`,
+    `Items: *${payload.totalItems}* | Total Qty: *${payload.totalQty} Units*` +
+      (payload.estimatedTotal && payload.estimatedTotal > 0 ? ` | Est. Value: *₹${payload.estimatedTotal.toFixed(2)}*` : ''),
+    itemsLine,
+    '',
+    `Download Official PO PDF:`,
+    payload.pdfUrl,
+    '',
+    'Kindly confirm availability & dispatch schedule. Thank you!',
+  ]
+    .filter((v): v is string => v !== null)
+    .join('\n');
+
+  const url = phoneDigits.length >= 10
+    ? `https://api.whatsapp.com/send?phone=${phoneDigits}&text=${encodeURIComponent(msg)}`
+    : `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
+  openExternalLink(url);
+};

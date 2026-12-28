@@ -2,6 +2,12 @@ import pool from '../config/database';
 import { lookupMasterMedicineByBarcode, lookupMasterMedicineByName } from '../data/masterMedicines';
 import { liveScanService } from './liveScanService';
 import { getIo } from '../socket';
+import {
+  generatePurchaseOrderPdf,
+  PurchaseOrderPdfData,
+  PurchaseOrderPdfItem,
+  signPurchaseOrderPdfToken,
+} from '../utils/purchaseOrderPdfGenerator';
 
 const ALLOWED_CATEGORIES = ['Tablets', 'Capsules', 'Syrups', 'Injections', 'Ointments', 'Drops', 'Inhalers', 'Others'] as const;
 const ALLOWED_GST_RATES = [5, 12, 18] as const;
@@ -198,9 +204,9 @@ export class MedicineService {
              m.image_url as "imageUrl", m.hsn_code as "hsnCode", m.gst_rate as "gstRate",
              m.pack_size as "packSize", m.mfg_date as "mfgDate",
              m.manufacturer, m.expiry_date as "expiryDate", m.created_at as "createdAt", m.updated_at as "updatedAt",
-             m.preferred_distributor_id as "preferredDistributorId",
+             COALESCE(m.preferred_distributor_id, m.pending_order_distributor_id, sup."distributorId") as "preferredDistributorId",
              m.preferred_supplier_id as "preferredSupplierId",
-             COALESCE(pd.name, ps.supplier_name) as "distributorName",
+             COALESCE(pd.name, ps.supplier_name, pod.name, sup."distributorName") as "distributorName",
              m.pending_order_qty as "pendingOrderQty",
              m.pending_order_distributor_id as "pendingOrderDistributorId",
              m.pending_order_date as "pendingOrderDate",
@@ -210,6 +216,32 @@ export class MedicineService {
       LEFT JOIN distributors pd ON pd.id = m.preferred_distributor_id
       LEFT JOIN suppliers ps ON ps.id = m.preferred_supplier_id
       LEFT JOIN distributors pod ON pod.id = m.pending_order_distributor_id
+      LEFT JOIN LATERAL (
+        SELECT
+          d.id as "distributorId",
+          s.supplier_name as "distributorName"
+        FROM purchase_items pi
+        JOIN purchase_invoices p ON pi.purchase_invoice_id = p.id
+        JOIN suppliers s ON p.supplier_id = s.id
+        LEFT JOIN medicines med ON pi.medicine_id = med.id
+        LEFT JOIN distributors d ON d.pharmacy_id = $1 AND LOWER(TRIM(d.name)) = LOWER(TRIM(s.supplier_name))
+        WHERE p.pharmacy_id = $1
+          AND (
+            pi.medicine_id = m.id
+            OR LOWER(TRIM(COALESCE(med.name, ''))) = LOWER(TRIM(m.name))
+            OR EXISTS (
+              SELECT 1 FROM medicine_batches mb2
+              WHERE mb2.medicine_id = m.id
+                AND mb2.pharmacy_id = $1
+                AND UPPER(TRIM(COALESCE(mb2.batch_number, ''))) = UPPER(TRIM(COALESCE(pi.batch_number, '')))
+            )
+          )
+        ORDER BY
+          CASE WHEN pi.medicine_id = m.id THEN 0 ELSE 1 END ASC,
+          p.invoice_date DESC NULLS LAST,
+          pi.id DESC
+        LIMIT 1
+      ) sup ON TRUE
       LEFT JOIN (
         SELECT mb.medicine_id,
                json_agg(
@@ -1861,5 +1893,251 @@ Return ONLY a valid JSON object (no markdown) with accurate pharmacological meta
     } finally {
       client.release();
     }
+  }
+
+  static async createPurchaseOrderBatch(
+    pharmacyId: number,
+    payload: {
+      distributorId?: number | null;
+      notes?: string | null;
+      items: Array<{ medicineId: number; quantity: number }>;
+    },
+  ) {
+    const rawItems = Array.isArray(payload?.items) ? payload.items : [];
+    const normalizedMap = new Map<number, number>();
+    for (const item of rawItems) {
+      const medId = Number(item?.medicineId);
+      const qty = Math.round(Number(item?.quantity));
+      if (Number.isFinite(medId) && medId > 0 && Number.isFinite(qty) && qty > 0) {
+        normalizedMap.set(medId, (normalizedMap.get(medId) || 0) + qty);
+      }
+    }
+    if (normalizedMap.size === 0) {
+      throw Object.assign(new Error('Select at least one medicine with valid order quantity.'), { statusCode: 400 });
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+
+      const pharmRes = await client.query(
+        `SELECT id, name, address, phone, gstin, reg_no
+         FROM pharmacies
+         WHERE id = $1`,
+        [pharmacyId],
+      );
+      if (pharmRes.rows.length === 0) {
+        throw Object.assign(new Error('Pharmacy store not found.'), { statusCode: 404 });
+      }
+      const pharmRow = pharmRes.rows[0];
+
+      const medIds = Array.from(normalizedMap.keys());
+      const medRes = await client.query(
+        `SELECT id, name, generic_name, strength, manufacturer, pack_size, hsn_code,
+                purchase_price, mrp, selling_price, preferred_distributor_id
+         FROM medicines
+         WHERE pharmacy_id = $1 AND id = ANY($2::int[])
+         ORDER BY name ASC`,
+        [pharmacyId, medIds],
+      );
+      if (medRes.rows.length === 0) {
+        throw Object.assign(new Error('No valid medicines found for this store.'), { statusCode: 404 });
+      }
+
+      const resolvedDistId =
+        payload?.distributorId && Number(payload.distributorId) > 0
+          ? Number(payload.distributorId)
+          : medRes.rows.find((r: any) => Number(r.preferred_distributor_id) > 0)?.preferred_distributor_id || null;
+
+      if (!resolvedDistId) {
+        throw Object.assign(
+          new Error('Please assign or select a Distributor / Agency for this Purchase Order.'),
+          { statusCode: 400 },
+        );
+      }
+
+      const distRes = await client.query(
+        `SELECT id, name, whatsapp_number, email, address
+         FROM distributors
+         WHERE id = $1 AND pharmacy_id = $2`,
+        [resolvedDistId, pharmacyId],
+      );
+      if (distRes.rows.length === 0) {
+        throw Object.assign(new Error('Selected Distributor / Agency not found.'), { statusCode: 404 });
+      }
+      const distRow = distRes.rows[0];
+
+      // Preserve caller item order or alphabetical fallback
+      const medRowById = new Map<number, any>(medRes.rows.map((r: any) => [Number(r.id), r]));
+      const poItems: PurchaseOrderPdfItem[] = [];
+      for (const [medId, orderQty] of normalizedMap.entries()) {
+        const med = medRowById.get(medId);
+        if (!med) continue;
+        const rateNum = Number(med.purchase_price || 0);
+        const estRate = rateNum > 0 ? Number(rateNum.toFixed(2)) : null;
+        const estAmount = estRate ? Number((estRate * orderQty).toFixed(2)) : null;
+        poItems.push({
+          medicineId: medId,
+          name: String(med.name),
+          genericName: med.generic_name || null,
+          strength: med.strength || null,
+          manufacturer: med.manufacturer || null,
+          packSize: med.pack_size || null,
+          hsnCode: med.hsn_code || null,
+          orderQty,
+          estRate,
+          estAmount,
+        });
+      }
+
+      if (poItems.length === 0) {
+        throw Object.assign(new Error('No valid medicines matched your store inventory.'), { statusCode: 404 });
+      }
+
+      const totalQty = poItems.reduce((sum, it) => sum + it.orderQty, 0);
+      const estimatedTotal = Number(
+        poItems.reduce((sum, it) => sum + Number(it.estAmount || 0), 0).toFixed(2),
+      );
+
+      // Update 2-step pending order status on every ordered medicine without modifying current_stock
+      const updatedMedicines: any[] = [];
+      for (const it of poItems) {
+        const updRes = await client.query(
+          `UPDATE medicines
+           SET pending_order_qty = $1,
+               pending_order_distributor_id = $2,
+               pending_order_date = CURRENT_TIMESTAMP,
+               updated_at = CURRENT_TIMESTAMP
+           WHERE id = $3 AND pharmacy_id = $4
+           RETURNING *`,
+          [it.orderQty, resolvedDistId, it.medicineId, pharmacyId],
+        );
+        if (updRes.rows[0]) {
+          updatedMedicines.push(updRes.rows[0]);
+        }
+      }
+
+      const now = new Date();
+      const ymd = now.toISOString().slice(0, 10).replace(/-/g, '');
+      const tempPoNumber = `PO-${ymd}-${String(Math.floor(1000 + Math.random() * 9000))}`;
+
+      const insertRes = await client.query(
+        `INSERT INTO purchase_orders (
+           pharmacy_id, distributor_id, po_number, distributor_name, distributor_whatsapp,
+           distributor_email, distributor_address, items, total_items, total_qty,
+           estimated_total, notes, status
+         ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,'ORDERED')
+         RETURNING *`,
+        [
+          pharmacyId,
+          resolvedDistId,
+          tempPoNumber,
+          distRow.name,
+          distRow.whatsapp_number || null,
+          distRow.email || null,
+          distRow.address || null,
+          JSON.stringify(poItems),
+          poItems.length,
+          totalQty,
+          estimatedTotal,
+          payload?.notes || null,
+        ],
+      );
+
+      const poRow = insertRes.rows[0];
+      const finalPoNumber = `PO-${ymd}-${String(poRow.id).padStart(3, '0')}`;
+      await client.query(`UPDATE purchase_orders SET po_number = $1 WHERE id = $2`, [finalPoNumber, poRow.id]);
+      poRow.po_number = finalPoNumber;
+
+      await client.query('COMMIT');
+
+      const pdfToken = signPurchaseOrderPdfToken(Number(poRow.id), pharmacyId);
+      const poData: PurchaseOrderPdfData = {
+        id: Number(poRow.id),
+        poNumber: finalPoNumber,
+        orderDate: poRow.created_at || now,
+        status: 'ORDERED',
+        pharmacy: {
+          id: Number(pharmRow.id),
+          name: pharmRow.name,
+          address: pharmRow.address,
+          phone: pharmRow.phone,
+          gstin: pharmRow.gstin,
+          regNo: pharmRow.reg_no,
+        },
+        distributor: {
+          id: Number(distRow.id),
+          name: distRow.name,
+          whatsappNumber: distRow.whatsapp_number,
+          email: distRow.email,
+          address: distRow.address,
+        },
+        items: poItems,
+        totalQty,
+        estimatedTotal,
+        notes: payload?.notes || null,
+      };
+
+      return {
+        purchaseOrder: poData,
+        updatedMedicines,
+        pdfToken,
+      };
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+
+  static async getPublicPurchaseOrderPdf(poId: number, pharmacyId: number): Promise<{ poNumber: string; buffer: Buffer } | null> {
+    const res = await pool.query(
+      `SELECT po.*, p.name AS pharm_name, p.address AS pharm_address, p.phone AS pharm_phone,
+              p.gstin AS pharm_gstin, p.reg_no AS pharm_reg_no
+       FROM purchase_orders po
+       JOIN pharmacies p ON p.id = po.pharmacy_id
+       WHERE po.id = $1 AND po.pharmacy_id = $2`,
+      [poId, pharmacyId],
+    );
+    if (res.rows.length === 0) return null;
+    const row = res.rows[0];
+    const items: PurchaseOrderPdfItem[] = Array.isArray(row.items)
+      ? row.items
+      : typeof row.items === 'string'
+        ? JSON.parse(row.items)
+        : [];
+
+    const pdfData: PurchaseOrderPdfData = {
+      id: Number(row.id),
+      poNumber: String(row.po_number),
+      orderDate: row.created_at,
+      status: String(row.status || 'ORDERED'),
+      pharmacy: {
+        id: Number(row.pharmacy_id),
+        name: row.pharm_name || 'Pharmacy Store',
+        address: row.pharm_address || null,
+        phone: row.pharm_phone || null,
+        gstin: row.pharm_gstin || null,
+        regNo: row.pharm_reg_no || null,
+      },
+      distributor: {
+        id: Number(row.distributor_id || 0),
+        name: row.distributor_name || 'Distributor Agency',
+        whatsappNumber: row.distributor_whatsapp || null,
+        email: row.distributor_email || null,
+        address: row.distributor_address || null,
+      },
+      items,
+      totalQty: Number(row.total_qty || 0),
+      estimatedTotal: Number(row.estimated_total || 0),
+      notes: row.notes || null,
+    };
+
+    const buffer = generatePurchaseOrderPdf(pdfData);
+    return {
+      poNumber: pdfData.poNumber,
+      buffer,
+    };
   }
 }
