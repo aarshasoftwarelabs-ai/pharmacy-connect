@@ -274,14 +274,14 @@ export const generatePurchaseOrderPdf = (po: PurchaseOrderPdfData): Buffer => {
     cursorY -= rowH;
   });
 
-  // Ensure space for Totals & Dispatch Instructions
-  if (cursorY < 155) {
+  // Ensure space for Totals & Dispatch Instructions cleanly anchored near page bottom
+  if (cursorY < 195) {
     streams.push(cmds.join('\n'));
     pageNum += 1;
     cursorY = drawHeader(pageNum);
   }
 
-  const summaryTop = cursorY - 14;
+  const summaryTop = Math.min(cursorY - 14, 198);
   const boxH = 74;
   const leftBoxW = 310;
   const rightBoxW = contentW - leftBoxW - 14;
@@ -320,12 +320,14 @@ export const generatePurchaseOrderPdf = (po: PurchaseOrderPdfData): Buffer => {
     '0.02 0.47 0.34',
   );
 
-  // Authorized Signatory Footer
-  const footerY = 48;
-  drawLine(cmds, left, footerY + 18, right, footerY + 18, 0.5, '0.88 0.90 0.93');
-  drawText(cmds, left, footerY, 'Generated via DavaSetu Pharmacy POS • Live Purchase Order Document', 'F1', 8, '0.45 0.50 0.58');
-  drawRightAligned(cmds, right, footerY + 4, `For ${truncateStr(po.pharmacy.name || 'Pharmacy', 30)}`, 'F2', 8.5, '0.06 0.09 0.16');
-  drawRightAligned(cmds, right, footerY - 8, 'Authorized Signatory', 'F1', 7.8, '0.45 0.50 0.58');
+  // Authorized Signatory & Bottom Bar
+  drawLine(cmds, right - 155, 76, right, 76, 0.6, '0.58 0.64 0.72');
+  drawRightAligned(cmds, right, 64, `For ${truncateStr(po.pharmacy.name || 'Pharmacy', 30)}`, 'F2', 8.5, '0.06 0.09 0.16');
+  drawRightAligned(cmds, right, 53, 'Authorized Signatory', 'F1', 7.8, '0.40 0.46 0.54');
+
+  drawLine(cmds, left, 40, right, 40, 0.5, '0.88 0.90 0.93');
+  drawText(cmds, left, 27, 'Generated via DavaSetu Pharmacy POS • Official Purchase Order', 'F1', 8, '0.45 0.50 0.58');
+  drawRightAligned(cmds, right, 27, 'Subject to supplier confirmation & availability', 'F1', 8, '0.45 0.50 0.58');
 
   streams.push(cmds.join('\n'));
   return compilePdfFromStreams(pageW, pageH, streams);

@@ -636,8 +636,8 @@ export const generatePurchaseOrderPrintHTML = (po: PurchaseOrderPrintData, autoP
       const mfrPack = [item.manufacturer, item.packSize].filter(Boolean).join(' • ') || '-';
       const rateNum = Number(item.estRate || 0);
       const amtNum = Number(item.estAmount || (rateNum > 0 ? rateNum * item.orderQty : 0));
-      const rateTxt = rateNum > 0 ? `₹${rateNum.toFixed(2)}` : 'TBD';
-      const amtTxt = amtNum > 0 ? `₹${amtNum.toFixed(2)}` : 'TBD';
+      const rateTxt = rateNum > 0 ? `₹${rateNum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'TBD';
+      const amtTxt = amtNum > 0 ? `₹${amtNum.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'TBD';
       return `
         <tr style="background:${idx % 2 === 1 ? '#f8fafc' : '#ffffff'};">
           <td style="text-align:center;font-weight:700;color:#475569;">${String(idx + 1).padStart(2, '0')}</td>
@@ -662,26 +662,31 @@ export const generatePurchaseOrderPrintHTML = (po: PurchaseOrderPrintData, autoP
       <meta charset="UTF-8" />
       <title>Purchase Order - ${escapePoHtml(po.poNumber)}</title>
       <style>
-        @page { size: A4; margin: 12mm; }
-        body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; padding: 18px; color: #0f172a; background: #fff; }
-        .doc { max-width: 794px; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 10px; overflow: hidden; }
-        .top-accent { height: 7px; background: linear-gradient(90deg, #059669, #0d9488); }
-        .inner { padding: 24px 28px; }
-        .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1.5px solid #e2e8f0; padding-bottom: 16px; margin-bottom: 18px; }
+        @page { size: A4; margin: 10mm; }
+        * { box-sizing: border-box; }
+        body { font-family: 'Segoe UI', Arial, sans-serif; margin: 0; padding: 0; color: #0f172a; background: #fff; }
+        .doc { max-width: 794px; min-height: 274mm; margin: 0 auto; border: 1px solid #cbd5e1; border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+        .top-accent { height: 7px; background: linear-gradient(90deg, #059669, #0d9488); flex-shrink: 0; }
+        .inner { padding: 22px 26px 20px; flex: 1; display: flex; flex-direction: column; }
+        .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1.5px solid #e2e8f0; padding-bottom: 14px; margin-bottom: 16px; }
         .badge { display: inline-block; padding: 5px 14px; background: #ecfdf5; border: 1px solid #a7f3d0; color: #047857; font-weight: 800; font-size: 13px; border-radius: 6px; letter-spacing: 0.5px; }
-        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 18px; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 16px; }
         .card { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; }
         .card-lbl { font-size: 10px; font-weight: 800; letter-spacing: 0.6px; text-transform: uppercase; margin-bottom: 5px; }
-        table { width: 100%; border-collapse: collapse; margin-bottom: 18px; }
+        table { width: 100%; border-collapse: collapse; margin-bottom: 16px; }
         th { background: #0f172a; color: #fff; font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; padding: 9px 10px; text-align: left; }
         td { border-bottom: 1px solid #e2e8f0; padding: 9px 10px; font-size: 12px; vertical-align: middle; }
-        .bottom-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; margin-top: 8px; }
-        .notes-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; font-size: 11px; color: #475569; line-height: 1.55; }
-        .summary-box { background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 12px 14px; }
-        .summary-row { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 6px; color: #1e293b; }
-        .summary-total { border-top: 1px solid #a7f3d0; padding-top: 8px; margin-top: 6px; font-size: 14px; font-weight: 800; color: #065f46; display: flex; justify-content: space-between; }
-        .footer { margin-top: 28px; padding-top: 12px; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: flex-end; font-size: 11px; color: #64748b; }
-        @media print { body { padding: 0; } .doc { border: none; border-radius: 0; } }
+        .po-bottom-section { margin-top: auto; padding-top: 18px; page-break-inside: avoid; }
+        .bottom-grid { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; align-items: stretch; }
+        .notes-box { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; font-size: 11px; color: #475569; line-height: 1.6; display: flex; flex-direction: column; justify-content: center; }
+        .summary-box { background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 12px 16px; display: flex; flex-direction: column; justify-content: space-between; }
+        .summary-row { display: flex; justify-content: space-between; align-items: center; font-size: 12px; margin-bottom: 6px; color: #1e293b; }
+        .summary-total { border-top: 1px solid #a7f3d0; padding-top: 9px; margin-top: 6px; font-size: 14px; font-weight: 800; color: #065f46; display: flex; justify-content: space-between; align-items: center; }
+        .signatory-row { display: flex; justify-content: flex-end; margin-top: 26px; margin-bottom: 14px; }
+        .sig-box { width: 210px; text-align: center; padding-top: 30px; }
+        .sig-line { border-top: 1px solid #94a3b8; padding-top: 6px; }
+        .footer { padding-top: 10px; border-top: 1px solid #e2e8f0; display: flex; justify-content: space-between; align-items: center; font-size: 10.5px; color: #64748b; }
+        @media print { body { padding: 0; } .doc { border: none; border-radius: 0; min-height: 274mm; } }
       </style>
     </head>
     <body>
@@ -735,25 +740,35 @@ export const generatePurchaseOrderPrintHTML = (po: PurchaseOrderPrintData, autoP
             </tbody>
           </table>
 
-          <div class="bottom-grid">
-            <div class="notes-box">
-              <div style="font-weight:800;color:#0f172a;font-size:11px;margin-bottom:4px;">DISPATCH INSTRUCTIONS</div>
-              <div>1. Please supply fresh batches with minimum 9-12 months expiry.</div>
-              <div>2. Include Batch No., Expiry Date, HSN &amp; GST breakup on invoice.</div>
-              <div>3. ${escapePoHtml(po.notes || 'Inform pharmacy prior to dispatch if any item is unavailable.')}</div>
+          <div class="po-bottom-section">
+            <div class="bottom-grid">
+              <div class="notes-box">
+                <div style="font-weight:800;color:#0f172a;font-size:11px;margin-bottom:4px;">DISPATCH INSTRUCTIONS</div>
+                <div>1. Please supply fresh batches with minimum 9-12 months expiry.</div>
+                <div>2. Include Batch No., Expiry Date, HSN &amp; GST breakup on invoice.</div>
+                <div>3. ${escapePoHtml(po.notes || 'Inform pharmacy prior to dispatch if any item is unavailable.')}</div>
+              </div>
+              <div class="summary-box">
+                <div>
+                  <div class="summary-row"><span>Total Medicines:</span><strong>${po.items.length} Items</strong></div>
+                  <div class="summary-row"><span>Total Qty Ordered:</span><strong style="color:#047857;">${po.totalQty} Units</strong></div>
+                </div>
+                <div class="summary-total"><span>Est. Order Value:</span><span>${po.estimatedTotal > 0 ? `₹${Number(po.estimatedTotal).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : 'As Per Rate'}</span></div>
+              </div>
             </div>
-            <div class="summary-box">
-              <div class="summary-row"><span>Total Medicines:</span><strong>${po.items.length} Items</strong></div>
-              <div class="summary-row"><span>Total Qty Ordered:</span><strong style="color:#047857;">${po.totalQty} Units</strong></div>
-              <div class="summary-total"><span>Est. Order Value:</span><span>${po.estimatedTotal > 0 ? `₹${po.estimatedTotal.toFixed(2)}` : 'As Per Rate'}</span></div>
-            </div>
-          </div>
 
-          <div class="footer">
-            <div>Generated via DavaSetu Pharmacy POS • Official Purchase Order</div>
-            <div style="text-align:right;">
-              <div style="font-weight:700;color:#0f172a;">For ${escapePoHtml(pharmName)}</div>
-              <div>Authorized Signatory</div>
+            <div class="signatory-row">
+              <div class="sig-box">
+                <div class="sig-line">
+                  <div style="font-weight:700;color:#0f172a;font-size:11.5px;">For ${escapePoHtml(pharmName)}</div>
+                  <div style="font-size:10.5px;color:#64748b;margin-top:2px;">Authorized Signatory</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="footer">
+              <div>Generated via DavaSetu Pharmacy POS • Official Purchase Order</div>
+              <div>Subject to supplier confirmation &amp; availability</div>
             </div>
           </div>
         </div>
